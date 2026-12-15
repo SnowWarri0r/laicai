@@ -30,11 +30,13 @@ def lib(tmp_path, monkeypatch):
     con.commit()
     con.close()
     monkeypatch.setenv("LICAI_RULE_LIBRARY", str(tmp_path))
+    monkeypatch.setenv("LICAI_RULE_LIBRARY_MINE", str(tmp_path / "mine-none"))
     return tmp_path
 
 
 def test_missing_dir_is_unavailable(tmp_path, monkeypatch):
     monkeypatch.setenv("LICAI_RULE_LIBRARY", str(tmp_path / "none"))
+    monkeypatch.setenv("LICAI_RULE_LIBRARY_MINE", str(tmp_path / "mine-none"))
     assert not rl.available()
     assert rl.search("炸板") == []
     assert rl.search_notes("一字定方向") == []
@@ -67,3 +69,16 @@ def test_search_notes_fts_short_terms_and_dates(lib):
 def test_read_note(lib):
     assert rl.read_note("n2")["title"] == "复盘二"
     assert rl.read_note("nope") is None
+
+
+def test_personal_rules_join_search(lib, tmp_path, monkeypatch):
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    (mine / "rules.json").write_text(json.dumps([
+        {"id": "m1", "system": "aggressive", "title": "炸板次日看承接", "text": "炸板后次日看竞价承接再决定。",
+         "evidence": {"n": 120, "summary": "样本外期望为负"}}], ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setenv("LICAI_RULE_LIBRARY_MINE", str(mine))
+    m = {r["id"]: r for r in rl.search("炸板")}["m1"]
+    assert m["mine"] and m["system"] == "我的规则·打板" and m["evidence"]["n"] == 120
+    assert [r["id"] for r in rl.search("炸板", system="我的规则")] == ["m1"]
+    assert rl.stats()["rules"]["mine"] == 1

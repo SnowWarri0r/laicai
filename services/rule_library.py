@@ -10,6 +10,10 @@
     notes.sqlite   原文: 表 kb_note(doc_id, date, year, title, body) + FTS5 虚表 kb_note_fts(trigram, 按段落)
 
 都没有时各函数返回空, 调用方照旧工作。
+
+另有一个可选的个人规则目录(默认 ~/data/rule-library-mine, 环境变量 LICAI_RULE_LIBRARY_MINE 可改), 放使用者
+自己总结的打法, 与上面的规则库分开存放(重新同步规则库时不会覆盖)。其中 rules.json 格式同上, system 缺省为
+mine(我的规则); 可多带 evidence 字段, 记录这条规则在历史数据上的验证结果。检索时个人规则略加分。
 """
 from __future__ import annotations
 
@@ -19,12 +23,17 @@ import re
 import sqlite3
 from pathlib import Path
 
-SYSTEMS = {"aggressive": "打板", "band": "波段", "dip": "低吸", "review": "复盘", "common": "通用", "theme": "主题卡片"}
+SYSTEMS = {"aggressive": "打板", "band": "波段", "dip": "低吸", "review": "复盘", "common": "通用", "theme": "主题卡片",
+           "mine": "我的规则"}
 _cache: dict = {"key": None, "rules": []}
 
 
 def _dir() -> Path:
     return Path(os.environ.get("LICAI_RULE_LIBRARY") or Path.home() / "data" / "rule-library").expanduser()
+
+
+def _mine_dir() -> Path:
+    return Path(os.environ.get("LICAI_RULE_LIBRARY_MINE") or Path.home() / "data" / "rule-library-mine").expanduser()
 
 
 def _mtime(p: Path) -> float:
@@ -36,8 +45,8 @@ def _mtime(p: Path) -> float:
 
 def _load() -> list:
     d = _dir()
-    rp, tp = d / "rules.json", d / "themes.json"
-    key = (str(d), _mtime(rp), _mtime(tp))
+    rp, tp, mp = d / "rules.json", d / "themes.json", _mine_dir() / "rules.json"
+    key = (str(d), _mtime(rp), _mtime(tp), str(mp), _mtime(mp))
     if _cache["key"] == key:
         return _cache["rules"]
     out = []
@@ -59,6 +68,13 @@ def _load() -> list:
                                 "recent_change": c.get("evolution_2023_2026", ""), "dates": c.get("dates") or []})
         except (OSError, ValueError, AttributeError):
             pass
+    if key[4]:
+        try:
+            for r in json.loads(mp.read_text(encoding="utf-8")):
+                if r.get("title") and r.get("text"):
+                    out.append({**r, "system": r.get("system") or "mine", "mine": True})
+        except (OSError, ValueError):
+            pass
     _cache.update(key=key, rules=out)
     return out
 
@@ -79,7 +95,8 @@ def available() -> bool:
 def stats() -> dict:
     by: dict = {}
     for r in rules():
-        by[r["system"]] = by.get(r["system"], 0) + 1
+        k = "mine" if r.get("mine") else r["system"]
+        by[k] = by.get(k, 0) + 1
     n = 0
     db = _notes_db()
     if db:
@@ -114,20 +131,25 @@ def search(query: str, system: str = "", limit: int = 8) -> list:
     sys_key = _resolve_system(system)
     scored = []
     for r in rules():
-        if sys_key and r["system"] != sys_key:
+        if sys_key and r["system"] != sys_key and not (sys_key == "mine" and r.get("mine")):
             continue
         s = (3 * len(q & _grams(r["title"])) + 2 * len(q & _grams(" ".join(r.get("tags") or [])))
              + len(q & _grams(r["text"])))
         if s:
-            bonus = (2 if r.get("confidence") == "high" else 0) + (2 if r.get("hard") else 0)
+            bonus = (2 if r.get("confidence") == "high" else 0) + (2 if r.get("hard") else 0) + (3 if r.get("mine") else 0)
             scored.append((s + bonus, r))
     scored.sort(key=lambda x: -x[0])
     out = []
     for _, r in scored[:limit]:
-        item = {"id": r["id"], "system": SYSTEMS.get(r["system"], r["system"]), "kind": r.get("kind", ""),
+        label = SYSTEMS.get(r["system"], r["system"])
+        if r.get("mine") and r["system"] != "mine":
+            label = f"我的规则·{label}"
+        item = {"id": r["id"], "system": label, "kind": r.get("kind", ""),
                 "title": r["title"], "text": r["text"]}
+        if r.get("mine"):
+            item["mine"] = True
         for k in ("when", "indicators", "params", "confidence", "tags", "hard", "premise", "invalid_when",
-                  "recent_change", "dates"):
+                  "recent_change", "dates", "evidence"):
             if r.get(k):
                 item[k] = r[k]
         out.append(item)
