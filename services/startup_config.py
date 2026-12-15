@@ -40,6 +40,14 @@ async def apply_saved_config() -> None:
         proxy=llm_proxy or "",
         model_map=llm_model_map,
     )
+    det_raw = await get_config("llm_detected_models")
+    if det_raw:
+        try:
+            import json as _json
+            det = _json.loads(det_raw)
+            llm_client.set_detected(det.get("models") or [], det.get("format"), det.get("base_url") or "")
+        except Exception:
+            pass
 
     # 本地代理(OKX/外发统一): env CRYPTO_PROXY > DB network_proxy > 自动探测。
     # 代理软件端口漂移时自动探测命中, 不用手改 env(OKX 同步反复失效的根因)。

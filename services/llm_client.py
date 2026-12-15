@@ -179,10 +179,7 @@ _RETRYABLE_EXC = (
 
 
 # ── 模型档位 ───────────────────────────────────────────
-# 调用方只写三档逻辑名, 实际模型先取设置里填的; 没填的档:
-#   Anthropic(含中转)与本机 Claude Code → Claude 默认(只改 smart 时 balanced/fast 仍是 Sonnet, 不跟着变贵);
-#   Codex 与 OpenAI 两种协议 → 先沿用同接口已填的其它档, 再取 Codex 自己配置的默认模型;
-#   OpenAI 协议后面可能是任何厂商, 不预设默认, 一档都没填就报配置错误。
+# 调用方只写三档逻辑名(smart / balanced / fast), 实际模型由 tier_plan 决定, 规则见其文档串。
 TIERS = ("smart", "balanced", "fast")
 _TIER_FALLBACK = {"smart": ("balanced", "fast"), "balanced": ("smart", "fast"), "fast": ("balanced", "smart")}
 _DEFAULT_ALIASES = {
@@ -196,20 +193,58 @@ class ModelNotConfigured(RuntimeError):
     """当前接口没有可用的默认模型, 且设置里一档都没填。"""
 
 
-def tier_plan(fmt: str | None = None, model_map: dict | None = None) -> dict:
-    """三档各自会用哪个模型及来源: {tier: {"model": str|None, "source": "设置"|"沿用 smart 档"|"默认"|"Codex 默认"|"未配置"}}。"""
+# 接口识别到的模型列表(设置页「识别」或保存时刷新, 存 app_config.llm_detected_models, 启动时恢复)。
+# 绑定在 格式|地址 上: 换了接口就不再用旧列表。
+_detected: dict = {"key": "", "models": []}
+
+
+def _detect_key(fmt: str | None = None, base: str | None = None) -> str:
+    return f"{fmt or _api_format}|{(base if base is not None else _base_url).rstrip('/')}"
+
+
+def set_detected(models: list[str], fmt: str | None = None, base: str | None = None) -> None:
+    _detected.update(key=_detect_key(fmt, base), models=list(models or []))
+
+
+def detected_models(fmt: str | None = None, base: str | None = None) -> list[str]:
+    f = fmt or _api_format
+    if f == _fmt.CODEX:
+        from services import llm_codex
+        return llm_codex.models()
+    return _detected["models"] if _detected["key"] == _detect_key(fmt, base) else []
+
+
+def tier_plan(fmt: str | None = None, model_map: dict | None = None, base_url: str | None = None) -> dict:
+    """三档各自会用哪个模型及来源: {tier: {"model": str|None, "source": str}}。
+
+    没填的档: Anthropic 与本机 Claude Code → 识别到的最新 Claude(只有 Anthropic 协议能识别), 否则内置默认;
+    其余接口 → 按厂商规则从识别列表里挑(services.llm_models, 跟着已填那档的系列) → 厂商预设 → 沿用已填的档
+    → Codex 自己的默认; OpenAI 协议都落空时为「未配置」。
+    """
+    from services import llm_models as lm
     fmt = fmt or _api_format
+    base = _base_url if base_url is None else base_url
     mm = _model_map if model_map is None else model_map
+    filled = [mm[t] for t in TIERS if mm.get(t)]
+    models = [] if fmt == _fmt.CLAUDE_CODE else detected_models(fmt, base)   # Claude Code 没有列表接口, 识别出的只是内置默认
+    prov, _f = lm.provider_of(base) if fmt not in (_fmt.CODEX, _fmt.CLAUDE_CODE) else ("Codex" if fmt == _fmt.CODEX else "", ())
+    claude_fmt = fmt in (_fmt.ANTHROPIC, _fmt.CLAUDE_CODE)
+    fam, auto = lm.auto_tiers(models, "" if fmt == _fmt.CODEX else base, "" if claude_fmt else (filled[0] if filled else ""))
+    if claude_fmt and fam != "claude":
+        auto = {}
+    who = prov or (f"{fam} 系列" if fam else "")
+    preset = {} if claude_fmt or filled else lm.PRESETS.get(prov, {})
     out = {}
     for t in TIERS:
         if mm.get(t):
             out[t] = {"model": mm[t], "source": "设置"}
-            continue
-        if fmt in (_fmt.ANTHROPIC, _fmt.CLAUDE_CODE):
+        elif auto.get(t):
+            out[t] = {"model": auto[t], "source": f"自动({who}, 已识别)" if who else "自动(已识别)"}
+        elif claude_fmt:
             out[t] = {"model": _DEFAULT_ALIASES[t], "source": "默认"}
-            continue
-        borrow = next((o for o in _TIER_FALLBACK[t] if mm.get(o)), None)
-        if borrow:
+        elif preset.get(t):
+            out[t] = {"model": preset[t], "source": f"预设({prov}, 未识别, 可能过期)"}
+        elif (borrow := next((o for o in _TIER_FALLBACK[t] if mm.get(o)), None)):
             out[t] = {"model": mm[borrow], "source": f"沿用 {borrow} 档"}
         elif fmt == _fmt.CODEX:
             from services import llm_codex

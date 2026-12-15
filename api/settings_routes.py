@@ -411,8 +411,7 @@ async def get_llm_config_api():
 @router.get("/llm/models")
 async def llm_models_api():
     """按已保存的接口配置识别可用模型, 附三档当前实际用哪个模型。"""
-    import asyncio
-    r = await asyncio.to_thread(llm_client.list_models)
+    r = await _detect_and_store()
     return {**r, "tier_plan": llm_client.tier_plan()}
 
 
@@ -420,11 +419,7 @@ async def llm_models_api():
 async def save_llm_config_api(data: LLMConfig):
     """保存 LLM 配置到 DB 并应用."""
     import json
-    mm = {k: v.strip() for k, v in (data.model_map or {}).items() if isinstance(v, str) and v.strip()}
-    plan = llm_client.tier_plan(data.api_format, mm)
-    if any(not x["model"] for x in plan.values()):
-        raise HTTPException(status_code=400, detail="OpenAI 兼容接口没有默认模型: 模型档位至少填一档(例如 smart), 没填的档会沿用它")
-    data.model_map = mm
+    data.model_map = {k: v.strip() for k, v in (data.model_map or {}).items() if isinstance(v, str) and v.strip()}
     await set_config("llm_api_format", data.api_format)
     await set_config("llm_base_url", data.base_url)
     if data.update_api_key and data.api_key:
@@ -446,7 +441,24 @@ async def save_llm_config_api(data: LLMConfig):
         proxy=data.proxy,
         model_map=data.model_map or None,
     )
-    return {"message": "保存成功"}
+    det = await _detect_and_store()
+    plan = llm_client.tier_plan()
+    missing = [t for t, x in plan.items() if not x["model"]]
+    return {"message": "保存成功", "tier_plan": plan, "detect_error": det.get("error", ""),
+            "warning": (f"{'、'.join(missing)} 档没有可用模型: 接口没识别出认识的模型系列, 请手动填写至少一档" if missing else "")}
+
+
+async def _detect_and_store() -> dict:
+    """按当前生效的接口识别模型列表; 成功就存起来(重启后恢复), 失败保留旧缓存只回报原因。"""
+    import asyncio
+    import json
+    r = await asyncio.to_thread(llm_client.list_models)
+    if r.get("models"):
+        llm_client.set_detected(r["models"])
+        cfg = llm_client.get_llm_config()
+        await set_config("llm_detected_models", json.dumps(
+            {"format": cfg["api_format"], "base_url": cfg["base_url"], "models": r["models"]}, ensure_ascii=False))
+    return r
 
 
 @router.post("/llm/test")

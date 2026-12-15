@@ -14,17 +14,6 @@ const TIERS = [
   { key: 'balanced', label: 'balanced', use: '新闻、早报、基本面、多视角等批量分析' },
   { key: 'fast', label: 'fast', use: '盯盘员深挖筛选' },
 ]
-const CLAUDE_DEFAULT = { smart: 'claude-opus-5-5', balanced: 'claude-sonnet-5-5', fast: 'claude-sonnet-5-5' }
-const BORROW = { smart: ['balanced', 'fast'], balanced: ['smart', 'fast'], fast: ['balanced', 'smart'] }
-
-// 与后端 llm_client.tier_plan 同一规则: 没填的档在 Claude 接口用默认, 其余接口先沿用已填的档
-function tierHint(fmt, tiers, key) {
-  if (fmt === 'anthropic' || fmt === 'claude-code') return `默认 ${CLAUDE_DEFAULT[key]}`
-  const b = BORROW[key].find(o => tiers[o]?.trim())
-  if (b) return `沿用 ${b} 档: ${tiers[b].trim()}`
-  return fmt === 'codex' ? 'Codex 配置的默认模型' : '未配置, 至少填一档'
-}
-
 export function LLMConfigSection() {
   const [apiFormat, setApiFormat] = useState('anthropic')
   const [baseUrl, setBaseUrl] = useState('')
@@ -35,6 +24,8 @@ export function LLMConfigSection() {
   const [tiers, setTiers] = useState({ smart: '', balanced: '', fast: '' })
   const [extraMap, setExtraMap] = useState({})
   const [models, setModels] = useState({ list: [], error: '', loading: false })
+  const [plan, setPlan] = useState({})
+  const [saved, setSaved] = useState({ format: '', base: '' })
   const [status, setStatus] = useState({ text: '', ok: null })
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -51,6 +42,8 @@ export function LLMConfigSection() {
       setApiKeyHeader(f !== 'anthropic' && h === 'x-api-key' ? '' : h)
       setApiKeyPrefix(d.db_api_key_prefix || '')
       setProxy(d.db_proxy || '')
+      setPlan(d.tier_plan || {})
+      setSaved({ format: f, base: d.db_base_url || '' })
       const mm = d.db_model_map || {}
       setTiers({ smart: mm.smart || '', balanced: mm.balanced || '', fast: mm.fast || '' })
       setExtraMap(Object.fromEntries(Object.entries(mm).filter(([k]) => !TIERS.some(t => t.key === k))))
@@ -61,7 +54,7 @@ export function LLMConfigSection() {
   const detectModels = () => {
     setModels(m => ({ ...m, loading: true }))
     api.getLLMModels()
-      .then(r => setModels({ list: r.models || [], error: r.error || '', loading: false }))
+      .then(r => { setModels({ list: r.models || [], error: r.error || '', loading: false }); if (r.tier_plan) setPlan(r.tier_plan) })
       .catch(e => setModels({ list: [], error: e.message || String(e), loading: false }))
   }
 
@@ -70,7 +63,7 @@ export function LLMConfigSection() {
     try {
       const modelMapObj = { ...extraMap }
       for (const t of TIERS) if (tiers[t.key].trim()) modelMapObj[t.key] = tiers[t.key].trim()
-      await api.saveLLMConfig({
+      const r = await api.saveLLMConfig({
         api_format: apiFormat,
         base_url: baseUrl.trim(),
         api_key: apiKey.trim() || (dbHasKey ? '****' : ''),
@@ -80,9 +73,12 @@ export function LLMConfigSection() {
         model_map: modelMapObj,
         update_api_key: apiKey.trim().length > 0,
       })
-      setStatus({ text: '已保存', ok: true })
+      setStatus(r.warning ? { text: '已保存。' + r.warning, ok: false } : { text: '已保存', ok: true })
       if (apiKey.trim()) setDbHasKey(true)
       setApiKey('')
+      if (r.tier_plan) setPlan(r.tier_plan)
+      setSaved({ format: apiFormat, base: baseUrl.trim() })
+      setModels({ list: [], error: r.detect_error || '', loading: false })
       detectModels()
     } catch (e) {
       setStatus({ text: '保存失败: ' + (e.message || e), ok: false })
@@ -107,6 +103,7 @@ export function LLMConfigSection() {
   }
 
   const fmt = FORMATS.find(f => f.value === apiFormat) || FORMATS[0]
+  const dirty = apiFormat !== saved.format || baseUrl.trim() !== saved.base
   const isOpenAI = apiFormat !== 'anthropic'
   const isCC = apiFormat === 'claude-code' || apiFormat === 'codex'
 
@@ -210,7 +207,7 @@ export function LLMConfigSection() {
                 <div>
                   <input list="llm-models" aria-label={`${t.label} 档模型`}
                     className="w-full bg-bg border border-border rounded px-3 py-1.5 text-[12px] text-text font-mono outline-none focus:border-accent"
-                    placeholder={tierHint(apiFormat, tiers, t.key)}
+                    placeholder={dirty ? '保存后按新接口给出默认' : plan[t.key]?.model ? `${plan[t.key].model} · ${plan[t.key].source}` : '未配置，至少填一档'}
                     value={tiers[t.key]} onChange={e => setTiers(v => ({ ...v, [t.key]: e.target.value }))} />
                   <p className="text-[10px] text-text-muted mt-0.5">{t.use}</p>
                 </div>
@@ -218,7 +215,7 @@ export function LLMConfigSection() {
             ))}
           </div>
           <p className="text-[10px] text-text-muted mt-1">
-            留空的档：Anthropic 与本机 Claude Code 用 Claude 默认；OpenAI 协议与 Codex 沿用已填的其它档，OpenAI 协议至少要填一档。识别按已保存的接口配置进行，改了接口先保存再识别
+            留空的档按接口自动给：认得出的厂商（OpenAI、DeepSeek、通义千问、智谱、Kimi、Gemini、xAI、OpenRouter）从识别到的模型里按档挑最新款，中转站跟着已填那档的系列挑；识别不到时用预设名或沿用已填的档。识别按已保存的接口进行，保存时自动识别一次
           </p>
         </div>
       </div>
