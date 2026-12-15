@@ -603,3 +603,13 @@ def test_redline_finding_states():
     near = {**hot, "today": {"cap": 21.0, "room": 0.02, "binding": "10日偏离", "triggered": []}}
     f = w.redline_finding("000001", "虚构", near, d[-1])
     assert f["level"] == "info" and f["key"].endswith("::near") and "2.0%" in f["summary"]
+
+
+def test_etf_burst_finding_text_and_key():
+    from services import watcher as w
+    ep = {"start": "10:00", "end": "10:10", "time": "10:05", "ratio": 9.26, "amount": 3.2e9, "base": 3.4e8,
+          "by": {"510300": 2e9, "510500": 1e9, "512100": 2e8}, "bars": 3}
+    f = w.etf_burst_finding(ep, "2026-12-15")
+    assert f["key"] == "etf_burst::2026-12-15::10:00" and f["code"] == "" and f["level"] == "info"
+    assert "10:00~10:10" in f["title"] and "9.3 倍" in f["summary"] and "32.0 亿" in f["summary"]
+    assert f["body"].index("沪深300ETF华泰柏瑞") < f["body"].index("中证500ETF南方")

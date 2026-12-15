@@ -937,8 +937,43 @@ async def check_vwap_breaks() -> list[dict]:
     return await record(out, date) if out else []
 
 
+# ---------------- 宽基 ETF 盘中爆量 ----------------
+def etf_burst_finding(ep: dict, date: str) -> dict:
+    """etf_burst.episodes 的一段 → 发现(市场层面, 不挂个股)。"""
+    from services import etf_burst as eb
+    span = ep["start"] if ep["start"] == ep["end"] else f"{ep['start']}~{ep['end']}"
+    top = sorted(ep["by"].items(), key=lambda x: -x[1])[:3]
+    who = "、".join(f"{eb.ETFS.get(c, c)} {a / 1e8:.1f} 亿" for c, a in top)
+    peak = "" if ep["bars"] == 1 else f", 最大的是截至 {ep['time']} 的 5 分钟"
+    summary = (f"{span} 宽基 ETF 成交额放大{peak}: {ep['amount'] / 1e8:.1f} 亿, "
+               f"是前 {eb.BASE_DAYS} 个交易日同时段均值的 {ep['ratio']:.1f} 倍")
+    return {"key": f"etf_burst::{date}::{ep['start']}", "detector": "etf_burst", "code": "", "name": "宽基 ETF",
+            "level": "info", "title": f"宽基 ETF 盘中爆量 {span}", "summary": summary,
+            "body": f"{summary}。主要来自 {who}。统计口径为沪深 300 / 中证 500 / 中证 1000 几只大 ETF 的合计, "
+                    f"{eb.RATIO:g} 倍以上的时段 2024 年起平均每月约 1 天; 历史上这类放量之后的涨跌方向没有规律。",
+            "evidence": {"start": ep["start"], "end": ep["end"], "peak": ep["time"], "ratio": round(ep["ratio"], 2),
+                         "amount": ep["amount"], "base": ep["base"], "by": ep["by"], "bars": ep["bars"]}}
+
+
+async def check_etf_burst() -> list[dict]:
+    import services.tdx_client as tdx
+    from services import etf_burst as eb
+    if not tdx.is_enabled():
+        raise Skip("TDX 数据源没启用, 拿不到 5 分钟线", expected=True)
+    date = today()
+    r = await eb.today_bursts(date)
+    if not r:
+        raise Skip("拿不到宽基 ETF 的 5 分钟线")
+    if not r["has_today"]:
+        raise Skip("5 分钟线里还没有今天的数据")
+    eps = r["episodes"]
+    note(f"{len(eb.ETFS)} 只宽基 ETF, 今天爆量 {len(eps)} 段" + (f"(最大 {max(e['ratio'] for e in eps):.1f} 倍)" if eps else ""))
+    return await record([etf_burst_finding(e, date) for e in eps], date) if eps else []
+
+
 async def intraday_loop():
-    """盘中检测(冲高后跌破均价线)要及时, 不跟 watcher_loop 的 10 分钟节奏: 交易日 10:00~15:00 每分钟一次。"""
+    """盘中检测要及时, 不跟 watcher_loop 的 10 分钟节奏, 交易日每分钟一次: 冲高后跌破均价线 10:00~15:00,
+    宽基 ETF 盘中爆量 9:40~14:57。"""
     from services.market_data import _is_a_share_trading_day
     from services import watch_health
     while True:
@@ -964,8 +999,9 @@ SCHEDULE = (
     ("funds", "基金估值偏差/净值跌幅", 540, 1380, True, check_funds),
     ("notice", "公告", 480, 1380, True, check_notices),
     ("vwap_break", "冲高后跌破均价线", 600, 900, False, check_vwap_breaks),
+    ("etf_burst", "宽基 ETF 盘中爆量", 580, 897, False, check_etf_burst),
 )
-FAST = ("vwap_break",)              # 由 intraday_loop 每分钟跑, watcher_loop 跳过
+FAST = ("vwap_break", "etf_burst")              # 由 intraday_loop 每分钟跑, watcher_loop 跳过
 
 
 async def watcher_loop():
