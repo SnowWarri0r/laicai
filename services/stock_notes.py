@@ -35,6 +35,9 @@ QUOTE_MIN, QUOTE_MAX = 6, 160
 TEXT_MAX = 200
 MODEL = "smart"
 
+VALID_DAYS, VALID_MIN, VALID_MAX = 30, 5, 180
+FALSIFY_MAX = 120
+
 KINDS = ("主营", "产业链", "关联", "事件", "结论", "用户")
 KIND_CN = {"主营": "主营与赚钱方式", "产业链": "产业链位置", "关联": "关联关系", "事件": "重大事件",
            "结论": "当时的分析结论", "用户": "用户的看法与安排"}
@@ -55,10 +58,14 @@ SYSTEM = (
     "用户的持仓数量、成本与买卖成交记录由账本工具提供, 用户类条目只记用户的看法、关注或买入的理由、持有计划与偏好。\n"
     "每条 text 一句话, 写清主语, 200 字以内。依据: msg 为该条信息所在消息的编号, quote 为从该消息中逐字复制的原文(6 到 160 字)。"
     "code 写股票代码(A 股 6 位, 港股 5 位, 美股字母), name 写简称。\n"
-    "【已有档案】中被新会话推翻或已经过时的条目, 放进 supersede, 同样给出 msg 与 quote 作为依据。\n"
+    "结论类条目另给两个字段: valid_days 为这条判断大约管用多少天(技术面与资金面判断 5~20, 题材与行业判断 30~90,"
+    " 基本面判断 90~180), falsify_if 为一句话写明出现什么可核对的事实就说明它不再成立(120 字以内)。\n"
+    "【已有档案】中被新会话推翻或已经过时的条目, 放进 supersede, 同样给出 msg 与 quote 作为依据。"
+    "已有的结论类条目在新会话里被重新核对并确认仍然成立的, 放进 confirm: {\"id\": 条目编号, \"msg\": 编号, \"quote\": \"…\"}。\n"
     "每条都是在预测以后问到这只票时会用到它; 没有值得复用的内容时返回空列表。\n"
     "只输出一行 JSON: {\"notes\": [{\"code\": \"…\", \"name\": \"…\", \"kind\": \"主营\", \"text\": \"…\", "
-    "\"msg\": 编号, \"quote\": \"…\"}], \"supersede\": [{\"id\": 档案条目编号, \"msg\": 编号, \"quote\": \"…\"}]}。"
+    "\"msg\": 编号, \"quote\": \"…\", \"valid_days\": 30, \"falsify_if\": \"…\"}], "
+    "\"supersede\": [{\"id\": 档案条目编号, \"msg\": 编号, \"quote\": \"…\"}], \"confirm\": [{\"id\": 档案条目编号, \"msg\": 编号, \"quote\": \"…\"}]}。"
     "JSON 字符串内部需要引号时用「」。"
 )
 
@@ -75,11 +82,48 @@ def _code(raw) -> str:
 
 # ── 纯函数 ───────────────────────────────────────────
 
+def _plus_days(day: str, n: int) -> str:
+    from datetime import date, timedelta
+    try:
+        return (date.fromisoformat(day[:10]) + timedelta(days=n)).isoformat()
+    except ValueError:
+        return ""
+
+
+def _valid_days(raw) -> int:
+    try:
+        return min(VALID_MAX, max(VALID_MIN, int(raw)))
+    except (TypeError, ValueError):
+        return VALID_DAYS
+
+
+def renew(entry: dict, on: str) -> str:
+    """核对仍成立: 从核对日起按原来的有效天数顺延。"""
+    from datetime import date
+    start = entry.get("checked_on") or entry.get("said_on") or ""
+    try:
+        span = (date.fromisoformat(entry["review_by"]) - date.fromisoformat(start[:10])).days
+    except (KeyError, TypeError, ValueError):
+        span = VALID_DAYS
+    return _plus_days(on, _valid_days(span))
+
+
+def overdue_days(entry: dict, today: str) -> int:
+    """结论类条目过了有效期多少天; 未过期或不是结论返回 0。"""
+    from datetime import date
+    if entry.get("kind") != "结论" or not entry.get("review_by"):
+        return 0
+    try:
+        return max(0, (date.fromisoformat(today[:10]) - date.fromisoformat(entry["review_by"])).days)
+    except ValueError:
+        return 0
+
+
 def validate(out, msgs: dict[int, dict], session_text: dict[int, str],
              existing: dict[int, dict]) -> tuple[list[dict], list[dict], list[str]]:
     """msgs: {msg_id: {content, session_id, date}} —— 本块全部消息(用户与助手);
     session_text: {session_id: 整段会话原文}; existing: {条目id: {code, text}} 生效中的档案条目。
-    返回 (新条目, 作废条目, 丢弃原因)。"""
+    返回 (新条目, 作废条目, 丢弃原因)。确认仍成立的结论由 validate_confirms 单独核对。"""
     notes, sups, dropped = [], [], []
     if not isinstance(out, dict):
         return notes, sups, ["输出不是对象"]
@@ -120,9 +164,13 @@ def validate(out, msgs: dict[int, dict], session_text: dict[int, str],
             dropped.append(f"{code}: 与已有条目相同")
             continue
         seen.add((code, _norm(text)))
-        notes.append({"code": code, "name": name, "kind": kind, "text": text,
-                      "quote": str(op.get("quote")).strip()[:QUOTE_MAX * 2], "msg_id": int(op["msg"]),
-                      "session_id": m["session_id"], "said_on": m["date"]})
+        note = {"code": code, "name": name, "kind": kind, "text": text,
+                "quote": str(op.get("quote")).strip()[:QUOTE_MAX * 2], "msg_id": int(op["msg"]),
+                "session_id": m["session_id"], "said_on": m["date"], "review_by": "", "falsify_if": ""}
+        if kind == "结论":
+            note["review_by"] = _plus_days(m["date"], _valid_days(op.get("valid_days")))
+            note["falsify_if"] = re.sub(r"\s+", " ", str(op.get("falsify_if") or "")).strip()[:FALSIFY_MAX]
+        notes.append(note)
     for op in out.get("supersede") or []:
         try:
             eid = int(op.get("id"))
@@ -137,17 +185,51 @@ def validate(out, msgs: dict[int, dict], session_text: dict[int, str],
     return notes[:MAX_NOTES_PER_CHUNK], sups, dropped
 
 
-def render_page(code: str, rows: list[dict]) -> str:
-    """一只票的档案页: 按类成段, 每条带当时日期与出处会话。"""
+def validate_confirms(out, msgs: dict[int, dict], existing: dict[int, dict]) -> tuple[list[dict], list[str]]:
+    """confirm: 已有结论在新会话里核对后仍成立。依据同样要逐字出现在所给编号的消息里。"""
+    oks, dropped = [], []
+    if not isinstance(out, dict):
+        return oks, dropped
+    for op in out.get("confirm") or []:
+        try:
+            eid, m = int(op.get("id")), msgs.get(int(op.get("msg")))
+        except (TypeError, ValueError, AttributeError):
+            dropped.append("confirm: 缺 id 或 msg")
+            continue
+        q = _norm(str(op.get("quote") or ""))
+        e = existing.get(eid)
+        if not e or e.get("kind") != "结论" or not m or not (QUOTE_MIN <= len(q) <= QUOTE_MAX) or q not in _norm(m["content"]):
+            dropped.append(f"confirm: #{eid} 不是生效中的结论或依据不成立")
+            continue
+        oks.append({"id": eid, "checked_on": m["date"], "review_by": renew(e, m["date"])})
+    return oks, dropped
+
+
+def _validity(r: dict, today: str) -> str:
+    if r.get("kind") != "结论" or not r.get("review_by"):
+        return ""
+    late = overdue_days(r, today)
+    cond = f"; 推翻条件: {r['falsify_if']}" if r.get("falsify_if") else ""
+    checked = f"; {r['checked_on']} 核对仍成立" if r.get("checked_on") else ""
+    if late:
+        return f"  【已过有效期 {late} 天(至 {r['review_by']}){checked}{cond}; 引用前先用当下工具核对】"
+    return f"  (有效至 {r['review_by']}{checked}{cond})"
+
+
+def render_page(code: str, rows: list[dict], today: str = "") -> str:
+    """一只票的档案页: 按类成段, 每条带当时日期与出处会话; 结论类带有效期与推翻条件。"""
     if not rows:
         return ""
+    from datetime import date
+    today = today or date.today().isoformat()
     name = next((r["name"] for r in rows if r.get("name")), "")
     out = [f"# {name}({code}) 档案"]
     for k in KINDS:
         items = [r for r in rows if r["kind"] == k]
         if items:
             out.append(f"## {KIND_CN[k]}")
-            out += [f"- {r['text']}  ({r['said_on']} · 会话 {r['session_id']} · #{r['id']})" for r in items]
+            out += [f"- {r['text']}  ({r['said_on']} · 会话 {r['session_id']} · #{r['id']}){_validity(r, today)}"
+                    for r in items]
     return "\n".join(out)
 
 
@@ -211,7 +293,9 @@ async def lookup(query: str) -> dict:
     if not rows:
         return {"code": code, "page": "", "note": "这只票还没有档案, 按常规用工具查。"}
     return {"code": rows[0]["code"], "n": len(rows), "page": render_page(rows[0]["code"], rows),
-            "note": "档案是过往会话里的认识, 每条带当时日期; 引用结论时说明是哪天的判断, 行情与最新事实用当下工具获取。"}
+            "note": "档案是过往会话里的认识, 每条带当时日期; 引用结论时说明是哪天的判断, 行情与最新事实用当下工具获取。"
+                    "结论类条目带有效期与推翻条件: 标【已过有效期】的, 先按推翻条件用当下工具核对, 回答里写明核对结果"
+                    "(仍成立 / 已被推翻 / 无法判断)及依据, 再决定是否沿用。"}
 
 
 async def delete_entry(eid: int) -> bool:
@@ -224,17 +308,21 @@ async def delete_entry(eid: int) -> bool:
         await db.close()
 
 
-async def _save(notes: list[dict], sups: list[dict]) -> int:
+async def _save(notes: list[dict], sups: list[dict], confirms: list[dict] | None = None) -> int:
     db = await _conn()
     try:
+        for c in confirms or []:
+            await db.execute("UPDATE stock_note SET checked_on = ?, review_by = ? WHERE id = ? AND status = 'active'",
+                             (c["checked_on"], c["review_by"], c["id"]))
         for s in sups:
             await db.execute("UPDATE stock_note SET status = 'superseded', reason = ? WHERE id = ? "
                              "AND status = 'active'", (s["reason"][:300], s["id"]))
         for n in notes:
             await db.execute(
-                "INSERT INTO stock_note (code, name, kind, text, quote, msg_id, session_id, said_on) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (n["code"], n["name"], n["kind"], n["text"], n["quote"], n["msg_id"], n["session_id"], n["said_on"]))
+                "INSERT INTO stock_note (code, name, kind, text, quote, msg_id, session_id, said_on, review_by, falsify_if) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (n["code"], n["name"], n["kind"], n["text"], n["quote"], n["msg_id"], n["session_id"], n["said_on"],
+                 n.get("review_by", ""), n.get("falsify_if", "")))
         # 每只票封顶: 超出的按最早的先作废, 页面保持可读
         for code in {n["code"] for n in notes}:
             cur = await db.execute("SELECT id FROM stock_note WHERE code = ? AND status = 'active' ORDER BY id DESC",
@@ -252,7 +340,7 @@ async def _save(notes: list[dict], sups: list[dict]) -> int:
 async def run(max_chunks: int = MAX_CHUNKS) -> dict:
     """从水位接着读新会话, 提取档案条目。每块成功后推进水位。"""
     from services import llm_client
-    st = {"chunks": 0, "messages": 0, "added": 0, "superseded": 0, "dropped": 0, "failed": 0,
+    st = {"chunks": 0, "messages": 0, "added": 0, "superseded": 0, "confirmed": 0, "dropped": 0, "failed": 0,
           "reasons": [], "remaining": 0}
     if um._readonly():
         st["note"] = "评测模式, 不整理"
@@ -272,8 +360,10 @@ async def run(max_chunks: int = MAX_CHUNKS) -> dict:
         active = await entries()
         existing = {r["id"]: r for r in active}
         mentioned = [r for r in active if r["code"] in chunk["text"] or (r["name"] and r["name"] in chunk["text"])]
-        prompt = ("【已有档案】(只列本批会话提到的票, 编号可用于 supersede)\n"
-                  + ("\n".join(f"#{r['id']} {r['name']}({r['code']}) [{r['kind']}] {r['text']} ({r['said_on']})"
+        prompt = ("【已有档案】(只列本批会话提到的票, 编号可用于 supersede 与 confirm)\n"
+                  + ("\n".join(f"#{r['id']} {r['name']}({r['code']}) [{r['kind']}] {r['text']} ({r['said_on']}"
+                               + (f", 有效至 {r['review_by']}" if r.get("review_by") else "")
+                               + (f", 推翻条件: {r['falsify_if']}" if r.get("falsify_if") else "") + ")"
                                for r in mentioned) or "(暂无)")
                   + "\n\n【新会话】\n" + chunk["text"])
         try:
@@ -290,9 +380,13 @@ async def run(max_chunks: int = MAX_CHUNKS) -> dict:
                               "date": str(m["created_at"] or "")[:10]}
                     for m in msgs if m["id"] in chunk["msg_ids"]}
         notes, sups, dropped = validate(out, in_chunk, sess_text, existing)
+        oks, dropped2 = validate_confirms(out, in_chunk, existing)
+        oks = [c for c in oks if c["id"] not in {s["id"] for s in sups}]
+        dropped += dropped2
         st["dropped"] += len(dropped)
         st["reasons"] += dropped[:5]
-        st["added"] += await _save(notes, sups)
+        st["added"] += await _save(notes, sups, oks)
+        st["confirmed"] += len(oks)
         st["superseded"] += len(sups)
         st["chunks"] += 1
         st["messages"] += len(chunk["msg_ids"])

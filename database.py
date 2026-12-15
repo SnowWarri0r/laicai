@@ -451,7 +451,10 @@ CREATE TABLE IF NOT EXISTS stock_note (
     said_on TEXT DEFAULT '',                   -- 出处消息的日期
     status TEXT NOT NULL DEFAULT 'active',     -- active | superseded | deleted
     reason TEXT DEFAULT '',                    -- 作废原因
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    review_by TEXT DEFAULT '',                 -- 结论类: 有效期到这天, 之后引用前先核对
+    falsify_if TEXT DEFAULT '',                -- 结论类: 出现什么事实说明这条判断不再成立
+    checked_on TEXT DEFAULT ''                 -- 结论类: 最近一次在会话里核对仍成立的日期
 );
 CREATE INDEX IF NOT EXISTS idx_stock_note_code ON stock_note(code, status);
 
@@ -589,6 +592,15 @@ async def init_db():
         for col, typ in (("as_of", "TEXT DEFAULT ''"), ("review_days", "INTEGER DEFAULT 0")):
             if col not in um_cols:
                 await db.execute(f"ALTER TABLE user_memory ADD COLUMN {col} {typ}")
+        # Migration: 个股档案结论加有效期与推翻条件
+        cursor = await db.execute("PRAGMA table_info(stock_note)")
+        sn_cols = {row[1] for row in await cursor.fetchall()}
+        for col in ("review_by", "falsify_if", "checked_on"):
+            if sn_cols and col not in sn_cols:
+                await db.execute(f"ALTER TABLE stock_note ADD COLUMN {col} TEXT DEFAULT ''")
+        if sn_cols and "review_by" not in sn_cols:
+            await db.execute("UPDATE stock_note SET review_by = date(said_on, '+30 days') "
+                             "WHERE kind = '结论' AND said_on != ''")
         # Migration: 子任务加预约时间
         cursor = await db.execute("PRAGMA table_info(agent_task)")
         if "run_at" not in {row[1] for row in await cursor.fetchall()}:

@@ -534,12 +534,17 @@ async def memory_badge():
 async def notes_list(code: str = ""):
     """个股档案: 按票分组的生效条目 + 上次整理结果。传 code 只取这一只。"""
     from services import stock_notes as sn
+    from datetime import date
     rows = await sn.entries(sn._code(code) if code else "")
+    today = date.today().isoformat()
     groups: dict = {}
     for r in rows:
         g = groups.setdefault(r["code"], {"code": r["code"], "name": r["name"], "entries": []})
         g["name"] = g["name"] or r["name"]
-        g["entries"].append({k: r[k] for k in ("id", "kind", "text", "quote", "said_on", "session_id")})
+        e = {k: r.get(k) for k in ("id", "kind", "text", "quote", "said_on", "session_id",
+                                   "review_by", "falsify_if", "checked_on")}
+        e["overdue"] = sn.overdue_days(r, today)
+        g["entries"].append(e)
     stocks = sorted(groups.values(), key=lambda g: -max(e["id"] for e in g["entries"]))
     return {"stocks": stocks, "n_entries": len(rows), "last_run": await sn.last_run()}
 

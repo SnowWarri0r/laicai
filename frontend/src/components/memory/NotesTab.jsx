@@ -8,6 +8,19 @@ const KIND_LABEL = { 用户: '你的看法' }
 
 const latest = (s) => s.entries.reduce((a, e) => (e.said_on > a ? e.said_on : a), '')
 
+// 结论类条目: 有效期、推翻条件; 过期的标出来, 下次问到这只票时先核对再引用
+function Validity({ e }) {
+  return (
+    <span className="block text-[10.5px] leading-snug mt-0.5">
+      {e.overdue > 0
+        ? <span className="px-1 py-[1px] rounded bg-warn/15 text-warn mr-1.5">已过有效期 {e.overdue} 天 · 待核对</span>
+        : <span className="text-text-muted mr-1.5">有效至 {e.review_by}</span>}
+      {e.checked_on && <span className="text-text-muted mr-1.5">{e.checked_on} 核对仍成立</span>}
+      {e.falsify_if && <span className="text-text-muted">推翻条件: {e.falsify_if}</span>}
+    </span>
+  )
+}
+
 export function NotePage({ stock, onDelete, busy }) {
   return (
     <div>
@@ -22,6 +35,7 @@ export function NotePage({ stock, onDelete, busy }) {
                 <span className="flex-1 text-text">
                   {e.text}
                   <span className="text-[10.5px] text-text-muted ml-1.5">{e.said_on} · 会话 {e.session_id}</span>
+                  {e.kind === '结论' && e.review_by && <Validity e={e} />}
                 </span>
                 {onDelete && (
                   <button onClick={() => onDelete(e.id)} disabled={busy === e.id}

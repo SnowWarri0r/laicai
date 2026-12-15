@@ -119,3 +119,41 @@ def test_volatile_filter_keeps_structure_drops_positions():
     assert v("用户以1.96清仓测试ETF全部10700份")
     assert not v("测试科技 5 年股本膨胀 68% 源于换股吸收合并")
     assert not v("用户认为测试指数比主题 ETF 稳, 计划回调后再接回")
+
+
+def test_conclusion_validity_and_confirm():
+    msgs = {2: MSGS[2], 4: {"content": "复核一下: 测试科技海外客户占比仍在八成左右, 之前的判断依然成立。", "session_id": 3,
+                            "date": "2026-11-20"}}
+    out = {"notes": [
+        {"code": "900001", "name": "测试科技", "kind": "结论", "text": "截至2026-10-01, 测试科技的增长主要靠海外数据中心客户",
+         "msg": 2, "quote": "八成营收来自海外数据中心客户", "valid_days": 60, "falsify_if": "海外营收占比降到一半以下"},
+        {"code": "900001", "name": "测试科技", "kind": "关联", "text": "测试科技参股测试材料", "msg": 2,
+         "quote": "它同时参股测试材料", "valid_days": 9},
+        {"code": "900001", "name": "测试科技", "kind": "结论", "text": "截至2026-10-01, 测试科技主营光模块",
+         "msg": 2, "quote": "主营光模块, 八成营收", "valid_days": "abc"},
+    ]}
+    notes, _, _ = sn.validate(out, msgs, SESS, {})
+    assert notes[0]["review_by"] == "2026-11-30" and notes[0]["falsify_if"] == "海外营收占比降到一半以下"
+    assert notes[1]["review_by"] == "" and notes[1]["falsify_if"] == ""
+    assert notes[2]["review_by"] == "2026-10-31"                           # 缺省 30 天
+
+    e = {"id": 5, "code": "900001", "kind": "结论", "said_on": "2026-10-01", "review_by": "2026-11-30",
+         "checked_on": "", "falsify_if": "海外营收占比降到一半以下", "text": "t", "name": "测试科技", "session_id": 1}
+    assert sn.overdue_days(e, "2026-11-30") == 0 and sn.overdue_days(e, "2026-12-15") == 15
+    assert sn.overdue_days({**e, "kind": "主营"}, "2027-01-01") == 0
+    oks, dropped = sn.validate_confirms(
+        {"confirm": [{"id": 5, "msg": 4, "quote": "之前的判断依然成立"}, {"id": 6, "msg": 4, "quote": "之前的判断依然成立"},
+                     {"id": 5, "msg": 4, "quote": "原文里没有"}]}, msgs, {5: e, 6: {**e, "id": 6, "kind": "主营"}})
+    assert oks == [{"id": 5, "checked_on": "2026-11-20", "review_by": "2027-01-19"}] and len(dropped) == 2
+
+    page = sn.render_page("900001", [e], today="2026-12-15")
+    assert "已过有效期 15 天" in page and "推翻条件: 海外营收占比降到一半以下" in page
+    assert "有效至 2026-11-30" in sn.render_page("900001", [e], today="2026-11-01")
+
+
+def test_conclusion_migration_backfills(temp_db):
+    import sqlite3
+    con = sqlite3.connect(temp_db)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(stock_note)")}
+    assert {"review_by", "falsify_if", "checked_on"} <= cols
+    con.close()
