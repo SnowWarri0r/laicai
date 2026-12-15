@@ -335,6 +335,16 @@ async def tdx_price_volume(stock_code: str, date: str = ""):
     return {"enabled": _tdx.is_enabled(), "market": market, "mine": mine}
 
 
+@router.get("/tdx/abnormal-move/{stock_code}")
+async def tdx_abnormal_move(stock_code: str):
+    """异常波动偏离值: 3/10/30 日偏离、同向异动次数、次日上沿与腾窗。非沪深北个股或数据不足时 data=None。"""
+    import services.tdx_client as _tdx
+    from services import abnormal_move as _am
+    bare = _tdx_bare(stock_code)
+    data = await _am.get(bare) if bare else None
+    return {"enabled": _tdx.is_enabled(), "data": data}
+
+
 @router.get("/trading-day")
 async def trading_day_status():
     """Whether today (CST) is an A-share trading day. Excludes weekends + 法定假日.

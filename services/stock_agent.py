@@ -1518,6 +1518,18 @@ def _fetch_lhb_sync(code: str = "", days: int = 12) -> dict:
     return out
 
 
+async def _tool_abnormal_move(code: str = "") -> dict:
+    """异常波动偏离值测算(见 services/abnormal_move.py)。"""
+    from services import abnormal_move as _am
+    bare = "".join(ch for ch in (code or "") if ch.isdigit())[-6:]
+    if not _am.board_of(bare):
+        return {"error": "只支持沪深北 A 股个股(6 位代码)"}
+    r = await _am.get(bare)
+    if not r:
+        return {"error": "TDX 数据源未启用或该股日线不足 31 个交易日"}
+    return {"code": bare, **r, "说明": "偏离值为客观测算, 次日上沿假设基准指数收平; 是否以及如何交易由用户自己决定"}
+
+
 async def _tool_lhb(code: str = "", date: str = "") -> dict:
     """龙虎榜: code+date→该股该上榜日的席位明细(买卖前五营业部+金额+画像);
     仅 code→该股近期上榜汇总; 都不给→最近交易日资金净买额榜。仅 A 股。"""
@@ -3565,6 +3577,8 @@ _TOOLS = [
      "input_schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}},
     {"name": "get_fund_flow", "description": "查个股资金流: 主力/超大单/大单/中单/小单净额(亿, 与榜单 f62 同源) + 近几日趋势。按单笔金额分档(超大单+大单=主力)。重要口径提示: 当下普遍拆单 + 多子账户操作, 大单常被拆成中小单分散在多账户, 单笔分档已无法等同真实主力意图, 净流入只是参考线索而非定论。务必与 get_trend 的量价(pct+vol_ratio)和K线位置配合解读, 不单凭净流入下结论。仅 A 股。",
      "input_schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}},
+    {"name": "get_abnormal_move", "description": "交易所异常波动偏离值(仅沪深北 A 股, 需 TDX): 个股相对对应基准综指(沪主板上证A指/深主板深证综指/创业板综/科创综指/北证50)的 3 日累计偏离与普通异动阈值、近 10 日同向普通异动次数与上限、10 日/30 日区间偏离与严重异动红线(+100%/+200%)、按指数收平估算的次日不触发严重异动的价格上沿及其约束来源、次日涨停价是否越线、往后 5 个交易日 10 日上沿随窗口滚动的变化(腾窗)。回答'还能不能涨停/会不会停牌核查/离异动还有多少空间/什么时候腾出空间'时用。",
+     "input_schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}},
     {"name": "get_lhb", "description": "龙虎榜: code+date→该股该上榜日的席位明细(买卖前五营业部名称+金额+席位画像: 机构/北向/常见量化通道, 回答'那天谁在买谁在砸/是量化砸的吗'); 仅 code→该股近期是否上榜及净买额/上榜原因; 都不传→最近交易日资金净买额榜(资金主线)。仅 A 股。",
      "input_schema": {"type": "object", "properties": {"code": {"type": "string", "description": "可选; 留空看全市场榜"}, "date": {"type": "string", "description": "可选 YYYY-MM-DD, 与code一起给=查该日席位明细"}}}},
     {"name": "get_capital_allocation", "description": "资本配置台账(近10个年报期): 这家公司从股东手里**拿到**多少现金(股权融资实际到账)、**还回**多少(现金分红+已实施回购)、净额、窗口内累计分红占累计归母净利润的比例, 以及逐笔回购的金额/均价/回购当时的PB。回答'管理层对股东厚道吗/这公司只融资不分红吗/分红大方吗/回购是不是买在高位/管理层会不会花钱/资本配置怎么样'时用。融资额取的是现金流量表「吸收投资收到的现金」减子公司吸收少数股东投资 —— 换股吸收合并虽走定向增发但不进现金, 按这个口径自然不计入(拿发行额算会把一次换股并购算成天量抽血)。这是台账不是评价: 不打分不排名不给买卖也不评价管理层人品; 「拿得多还得少」本身不是缺点, 扩张期公司本该融资, 关键看融来的钱变成了什么(台账答不了这一步)。回购均价是当时名义价, 不要直接和现价比涨跌(中间分红送转会失真), 要比贵贱就用返回里的 回购PB 对 当前PB。要拉五个数据源约5-10秒。仅 A 股。",
@@ -3693,6 +3707,7 @@ _EXECUTORS = {
     "get_announcements": lambda a: _tool_announcements(a.get("code", "")),
     "get_fund_flow": lambda a: _tool_fund_flow(a.get("code", "")),
     "get_lhb": lambda a: _tool_lhb(a.get("code", ""), a.get("date", "")),
+    "get_abnormal_move": lambda a: _tool_abnormal_move(a.get("code", "")),
     "get_seat_history": lambda a: _tool_seat_history(a.get("q", "")),
     "get_deep_lhb": lambda a: _tool_deep_lhb(a.get("code", ""), a.get("date", "")),
     "get_plate_bidding": lambda a: _tool_plate_bidding(),
@@ -3826,7 +3841,7 @@ _MAIN_ONLY_TOOLS = (*_TASK_TOOLS, "remember", "save_trade_plan")
 # 外加本地计算。参数只收 A 股代码 / 日期 / 数字 —— 自由文本参数会随请求发到外部数据源, 可以被拿来夹带数据;
 # 且必须带 6 位代码: 不传代码的全市场模式有的会附上「持仓关联」(如业绩预告), 一律不走。
 _UNTRUSTED_ALLOW = ("get_quote", "get_trend", "get_intraday", "get_announcements", "get_shareholders", "get_fundamentals",
-                    "get_company_profile", "get_stock_concepts", "get_fund_flow", "get_lhb", "get_peers", "get_red_flags",
+                    "get_company_profile", "get_stock_concepts", "get_fund_flow", "get_lhb", "get_abnormal_move", "get_peers", "get_red_flags",
                     "get_inst_flow", "calc")
 _UNTRUSTED_ARG = _re.compile(r"(?:sh|sz|bj)?\d{6}|\d{4}-\d{2}-\d{2}|\d{1,4}")
 
@@ -3934,7 +3949,7 @@ _TOOL_CN = {
     "save_trade_plan": "记交易计划", "get_trade_plans": "查计划执行", "get_watch_findings": "看盯盘员发现",
     "dispatch_tasks": "派子任务", "get_tasks": "查子任务", "schedule_task": "预约任务", "cancel_scheduled": "取消预约",
     "resolve_stock": "解析代码", "get_quote": "查行情", "get_trend": "查走势",
-    "get_news": "查新闻", "get_intraday": "查分时", "get_announcements": "查公告", "get_fund_flow": "查资金流", "get_lhb": "查龙虎榜", "get_seat_history": "查席位历史", "get_deep_lhb": "查深度龙虎榜",
+    "get_news": "查新闻", "get_intraday": "查分时", "get_announcements": "查公告", "get_fund_flow": "查资金流", "get_lhb": "查龙虎榜", "get_abnormal_move": "查异动偏离", "get_seat_history": "查席位历史", "get_deep_lhb": "查深度龙虎榜",
     "get_company_profile": "查公司主营", "get_red_flags": "查红线风险", "screen_quality": "跑去劣筛选", "get_capital_allocation": "查资本配置", "get_stock_concepts": "查所属概念", "get_fundamentals": "查基本面", "get_commodity": "查商品价",
     "get_peers": "同行对比", "get_shareholders": "查股东解禁",
     "get_holdings": "看持仓", "get_today_pnl": "看今日盈亏", "get_zsxq_digest": "读星球", "search_zsxq": "搜星球", "search_handbook": "查纪律手册", "search_rule_library": "查规则库", "search_rule_notes": "查规则库原文", "read_zsxq_file": "读星球附件", "get_thesis": "看买入逻辑", "get_asset_allocation": "看资产配置", "get_trades": "查成交记录", "get_market_sentiment": "看大盘情绪", "get_market_review": "复盘强势股", "get_inst_flow": "查机构动向", "get_earnings": "查业绩预告",

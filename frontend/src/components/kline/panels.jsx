@@ -174,3 +174,55 @@ export function LhbPanel({ code }) {
     </div>
   )
 }
+
+// ---------------------------------------------------------------------------
+// 异常波动偏离值: 相对基准综指的 3/10/30 日偏离、同向异动次数、次日上沿与腾窗(客观测算)
+// ---------------------------------------------------------------------------
+const pct1 = v => v == null ? '--' : `${(v * 100).toFixed(1)}%`
+
+export function AbnormalMovePanel({ code }) {
+  const [d, setD] = useState(null)
+  useEffect(() => {
+    if (!code) return
+    let alive = true
+    setD(null)
+    fetchJSON(`/api/market/tdx/abnormal-move/${encodeURIComponent(code)}`)
+      .then(r => { if (alive) setD(r?.data || null) })
+      .catch(() => { if (alive) setD(null) })
+    return () => { alive = false }
+  }, [code])
+  if (!d) return null
+  const o = d.ordinary, s = d.severe, n = d.next_day
+  const near = space => space != null && space < 0.1
+  const Item = ({ label, val, limit, hot, title }) => (
+    <span title={title}>{label} <span className={`font-mono ${hot ? 'text-warn' : 'text-text'}`}>{val}</span>
+      {limit && <span className="text-text-muted"> / {limit}</span>}</span>
+  )
+  return (
+    <div className="mt-2 border-t border-border-subtle pt-2 text-[11px] text-text-dim space-y-1"
+      title={`${d.board} · 基准 ${d.index_name} · 截至 ${d.as_of}。${d.note}`}>
+      <div className="flex flex-wrap gap-x-3 gap-y-1 items-baseline">
+        <span className="text-text-muted">异动偏离 <span className="text-[10px]">vs {d.index_name}</span></span>
+        <Item label="10日" val={pct1(s.d10)} limit="100%" hot={near(s.space10)} />
+        <Item label="30日" val={pct1(s.d30)} limit="200%" hot={near(s.space30)} />
+        <Item label="3日" val={pct1(o.d3)} limit={`±${Math.round(o.threshold * 100)}%`} hot={near(o.space)}
+          title="普通异常波动: 3 个交易日日偏离值累计, 触发后次日重新累计" />
+        <Item label="10日同向异动" val={`${o.recent_up}次`} limit={`${o.limit}次`} hot={o.recent_up >= o.limit - 1} />
+        <span title={`10日上沿 ${n.cap10} · 30日上沿 ${n.cap30}${n.cap_ordinary != null ? ` · 同向次数上沿 ${n.cap_ordinary}` : ''}`}>
+          次日上沿 <span className="font-mono text-text">{n.cap}</span>
+          <span className="text-text-muted"> ({n.cap_pct >= 0 ? '+' : ''}{pct1(n.cap_pct)}, {n.binding})</span>
+        </span>
+        <span>涨停 <span className="font-mono text-text">{n.limit_up}</span>
+          {n.limit_up_crosses ? <span className="text-warn"> 越线</span> : <span className="text-text-muted"> 未越线</span>}</span>
+      </div>
+      {d.window_ahead?.length > 0 && (
+        <div className="flex flex-wrap gap-x-3 text-text-muted" title="价格与指数都不动时, 早期涨幅滑出 10 日窗口后的 10 日上沿">
+          <span>腾窗(价、指数不动)</span>
+          {d.window_ahead.map(a => (
+            <span key={a.in_days}>{a.in_days}日后 <span className="font-mono text-text-dim">{a.cap10}</span> <span className="text-[10px]">({a.space >= 0 ? '+' : ''}{pct1(a.space)})</span></span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

@@ -4,7 +4,7 @@ import ProKline from './ProKline'
 import { AnalyzerChips, AnalyzerPanel } from './AnalyzerPanel'
 import EntryMirror from './EntryMirror'
 import { MinuteChart } from './kline/MinuteChart'
-import { LhbPanel, OrderBook, Ticks } from './kline/panels'
+import { AbnormalMovePanel, LhbPanel, OrderBook, Ticks } from './kline/panels'
 import PriceVolumeTable from './kline/PriceVolumeTable'
 import { CompanyStrip } from './kline/CompanyProfile'
 import { BUY_COLOR, SELL_COLOR, colorPct, fmtPct, fmtVal } from './kline/shared'
@@ -186,6 +186,7 @@ export default function StockKlineModal({ holding, onClose }) {
           )}
         </div>
 
+        {isA && tdxOn && <AbnormalMovePanel code={code} />}
         {isA && <LhbPanel code={code} />}
 
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-text-dim">
