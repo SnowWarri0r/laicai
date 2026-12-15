@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createChart, LineSeries, CrosshairMode } from 'lightweight-charts'
 import { fetchJSON } from '../../hooks/useApi'
 import ProKline from '../ProKline'
 import { MinuteChart } from '../kline/MinuteChart'
 import { openStock } from './stockOpener'
 import { parseMarks, looksLikeMarks } from '../kline/minuteMarks'
+import { parseKlineMarks, looksLikeKlineMarks, MARK_COLORS, MARK_NAMES } from '../kline/klineMarks'
 
 // 问答答案里的组件标记 → 就地渲染的真组件(可缩放/拖动/十字光标, 点开完整详情)。
 //   ⟦K线:600519⟧  ⟦K线:600519|60⟧        日K(可选天数)
+//   ⟦K线:600519|60|线 1500 参照;买 1480 回踩;止 1450 离场;区 1400-1420 缺口;点 12-08 1520 涨停⟧
+//                                         日K + 买卖点标注(写法见 kline/klineMarks.js); 你的真实成交 B/S 自动叠加
 //   ⟦分时:600519⟧                         当日分时
 //   ⟦分时:600519|2026-12-02|线 27.10 当日最高;区 26.34-26.45 11:30-13:20 观察区;点 15:00 26.67 收盘⟧
 //                                         某日分时 + 关键价位标注(日期与标注都可省, 写法见 kline/minuteMarks.js)
@@ -30,7 +33,9 @@ export function parseWidget(kind, body) {
     const items = main.split(/[,，]/).map(s => s.trim()).filter(Boolean).slice(0, 6)
     return { kind, items, days: days || 20, mode: opt === '分时' ? '分时' : '日' }
   }
-  return { kind, code: main.replace(/^(sh|sz|bj)/i, ''), days: days || 120 }
+  // 标注保留原文, 由组件按文本 memo 解析: 答案打字时父组件反复重渲染, 文本不变就不重画覆盖层
+  const markText = parts.slice(1).filter(looksLikeKlineMarks).join(';')
+  return { kind, code: main.replace(/^(sh|sz|bj)/i, ''), days: days || 120, markText }
 }
 
 const LINE_COLORS = ['#c8a876', '#5b9bd5', '#cf5c5c', '#5fa86c', '#a77bd1', '#d08b4a']
@@ -59,12 +64,51 @@ function useCard(code) {
   return card
 }
 
-function KlineWidget({ code, days }) {
-  const card = useCard(code)
-  const name = card?.stock_name || code
+function useActions(card, code) {
+  const [actions, setActions] = useState([])
+  // 你的真实成交(B/S 箭头 + 成交价圆点)。场外/ETF 走资产账本
+  useEffect(() => {
+    if (!card) return
+    const url = card.asset_id ? `/api/assets/${card.asset_id}/actions` : `/api/portfolio/${encodeURIComponent(code)}/actions`
+    fetchJSON(url).then(l => setActions(Array.isArray(l) ? l : (l?.actions || []))).catch(() => setActions([]))
+  }, [card, code])
+  return actions
+}
+
+function MarkLegend({ marks }) {
+  const items = marks.filter(k => k.type !== 'title')
+  if (!items.length) return null
   return (
-    <Frame title={`${name}(${code}) 日K`} code={code}>
-      <ProKline code={code} days={days} height={300} cost={card?.cost_price || null} />
+    <div className="px-2.5 py-1.5 border-t border-border-subtle flex flex-col gap-0.5 text-[11px] leading-snug">
+      {items.map((k, i) => {
+        const col = k.type === 'zone' ? '#c8a876' : (MARK_COLORS[k.role] || MARK_COLORS.ref)
+        const head = k.type === 'zone' ? `区间 ${k.lo}-${k.hi}`
+          : k.type === 'point' ? `${k.tag} ${k.date} ${k.price}`
+            : `${MARK_NAMES[k.role] || '价位'} ${k.price}`
+        return (
+          <div key={i} className="flex gap-1.5 items-baseline">
+            <span className="inline-block w-2.5 h-[3px] rounded-sm shrink-0 translate-y-[-2px]" style={{ background: col }} />
+            <span className="font-medium shrink-0" style={{ color: col }}>{head}</span>
+            <span className="text-text-muted">{k.label}{k.sub ? ` · ${k.sub}` : ''}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function KlineWidget({ code, days, markText = '' }) {
+  const card = useCard(code)
+  const actions = useActions(card, code)
+  const name = card?.stock_name || code
+  const marks = useMemo(() => parseKlineMarks(markText), [markText])
+  const title = marks.find(k => k.type === 'title')?.label
+  const draw = useMemo(() => marks.filter(k => k.type !== 'title'), [marks])
+  return (
+    <Frame title={`${name}(${code}) ${title || '日K'}`} code={code}>
+      <ProKline code={code} days={days} height={draw.length ? 440 : 300} cost={card?.cost_price || null}
+        actions={actions} marks={draw.length ? draw : null} />
+      <MarkLegend marks={draw} />
     </Frame>
   )
 }
@@ -183,7 +227,7 @@ function CompareWidget({ items, days, mode }) {
 }
 
 export function AnswerWidget({ spec }) {
-  if (spec.kind === 'K线') return <KlineWidget code={spec.code} days={spec.days} />
+  if (spec.kind === 'K线') return <KlineWidget code={spec.code} days={spec.days} markText={spec.markText} />
   if (spec.kind === '分时') return <MinuteWidget code={spec.code} date={spec.date} marks={spec.marks} />
   return <CompareWidget items={spec.items} days={spec.days} mode={spec.mode} />
 }

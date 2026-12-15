@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { fetchJSON } from '../hooks/useApi'
 import AskInput from './ask/AskInput'
 import { MiniMarkdown, DraftAnswer, draftText, sharedPrefix, markFailed, SourcesBlock, ToolCallStrip, startRun, followRun, liveRuns, cancelRun,
-         listTasks, cancelTask } from './askShared'
+         listTasks, cancelTask, visibleCharts } from './askShared'
 import { TaskStrip, TaskCard, InterjectList } from './AgentTasks'
 import { lastTurn, newTurn, turnsFromMessages, histForAgent, interject, withdrawFrom, handleInterjectEv, useSessionTasks } from './askTurns'
 import ImageZoom from './ImageZoom'
@@ -385,9 +385,9 @@ export default function StockAsk({ page = false }) {
               <ToolCallStrip steps={it.steps} settled={it.answer != null || it.done} />
               {it.thought && it.answer == null && <div className="text-[11px] text-text-muted italic mb-1.5">{it.thought}</div>}
               {/* AI 渲染的K线图(结构已标注): 我方数据画→精确, 数字以正文为准 */}
-              {(it.charts || []).length > 0 && (
+              {visibleCharts(it.charts, it.answer ?? it.draft).length > 0 && (
                 <div className="flex flex-col gap-2 mb-2">
-                  {it.charts.map((src, k) => (
+                  {visibleCharts(it.charts, it.answer ?? it.draft).map((src, k) => (
                     <ImageZoom key={k} src={src} alt="K线图"
                       className="w-full max-w-[640px] rounded-lg border border-border-subtle block" />
                   ))}

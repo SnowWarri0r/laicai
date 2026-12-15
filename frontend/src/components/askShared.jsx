@@ -443,3 +443,13 @@ export async function listTasks(sessionId) {
 export function cancelTask(id) {
   return fetch(`/api/ask/tasks/${id}/cancel`, { method: 'POST' }).catch(() => {})
 }
+
+// 工具画的静态K线图(文件名带代码 chart_<代码>_<uuid>.png): 答案里已有同一只票的可交互K线组件 ⟦K线:代码…⟧
+// 时不再重复展示静态图。旧图文件名不带代码, 一律保留。
+export function visibleCharts(charts, text) {
+  const shown = new Set([...(text || '').matchAll(/⟦K线:\s*(?:sh|sz|bj)?(\d{6})/gi)].map(m => m[1]))
+  return (charts || []).filter(src => {
+    const m = /chart_(\d{6})_/.exec(src || '')
+    return !(m && shown.has(m[1]))
+  })
+}

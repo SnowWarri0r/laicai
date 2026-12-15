@@ -5,6 +5,7 @@
 红涨绿跌(A股惯例), 配色对齐 App 深色主题。"""
 from __future__ import annotations
 import io
+import re
 import os
 import threading
 import uuid
@@ -147,7 +148,8 @@ def render_trend_chart(bars: list, *, code: str = "", name: str = "",
     kwargs = dict(type="candle", volume=True, addplot=aps, style=style,
                   figsize=(10, 6.2), returnfig=True, tight_layout=True,
                   ylabel="", ylabel_lower=vol_label, datetime_format="%m-%d", xrotation=0,
-                  update_width_config=dict(candle_linewidth=0.7, candle_width=0.62))
+                  panel_ratios=(3, 1),
+                  update_width_config=dict(candle_linewidth=0.7, candle_width=0.62, volume_linewidth=0))
     # 一字板/十字星按昨收定色(见 flat_bar_colors); 量柱不吃 overrides, 画完再逐根补
     flat_cols = flat_bar_colors([r[0] for r in rows], [r[3] for r in rows], start)
     if any(flat_cols):
@@ -180,6 +182,21 @@ def render_trend_chart(bars: list, *, code: str = "", name: str = "",
                     vbars[i].set_edgecolor(col)
         _tkw = {"fontproperties": _FP} if _FP else {}
         fig.suptitle(title, color="#e8e6e1", fontsize=12, y=0.985, **_tkw)
+        # 量柱纵轴按 万/亿 显示, 不写 300000 这种长数字
+        if len(axes) > 2:
+            from matplotlib.ticker import FuncFormatter
+            axes[2].yaxis.set_major_formatter(FuncFormatter(
+                lambda v, _p: "0" if not v else (f"{v / 1e8:.1f}亿" if abs(v) >= 1e8 else f"{v / 1e4:.0f}万")))
+            for lb in axes[2].get_yticklabels():
+                if _FP:
+                    lb.set_fontproperties(_FP)
+        # 图例: 均线与摆动点标记各是什么(图上只有颜色和三角, 不说明就只能猜)
+        lx = 0.01
+        for txt, col in (("MA5", "#e8b04a"), ("MA10", "#4aa6e0"), ("MA20", "#cf6bcf"),
+                         ("▼ 摆动高点", "#e88a8a"), ("▲ 摆动低点", "#74bd74")):
+            t = ax.text(lx, 0.975, txt, transform=ax.transAxes, color=col, fontsize=8, va="top", ha="left", **_tkw)
+            lx += 0.012 * len(txt) + (0.03 if txt.startswith("MA") else 0.045)
+            del t
         # 跳空缺口阴影带(价位区间)
         for key, col in (("向上跳空缺口", _UP), ("向下跳空缺口", _DOWN)):
             g = structure.get(key)
@@ -216,10 +233,12 @@ def render_trend_chart(bars: list, *, code: str = "", name: str = "",
     return buf.getvalue()
 
 
-def save_png(png: bytes) -> str:
-    """把 PNG 落盘到 ask_media, 返回前端可访问的 URL(/api/ask/image/<uuid>.png)。"""
+def save_png(png: bytes, code: str = "") -> str:
+    """把 PNG 落盘到 ask_media, 返回前端可访问的 URL(/api/ask/image/chart_[代码_]<uuid>.png)。
+    文件名带上股票代码: 前端据此判断答案里已有同一只票的可交互K线时, 不再重复展示这张静态图。"""
     os.makedirs(_MEDIA_DIR, exist_ok=True)
-    name = f"chart_{uuid.uuid4().hex}.png"
+    tag = re.sub(r"[^0-9A-Za-z]", "", code or "")[:12]
+    name = f"chart_{tag + '_' if tag else ''}{uuid.uuid4().hex}.png"
     with open(os.path.join(_MEDIA_DIR, name), "wb") as f:
         f.write(png)
     return f"/api/ask/image/{name}"

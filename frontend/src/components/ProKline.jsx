@@ -3,6 +3,7 @@ import { createChart, customSeriesDefaultOptions, HistogramSeries, LineSeries, C
 import { fetchJSON, prefetchJSON } from '../hooks/useApi'
 import { DayOverlay } from './kline/DayOverlay'
 import { fmt, ACQUIRE, BUY_COLOR, SELL_COLOR } from './kline/shared'
+import { MARK_COLORS, MARK_NAMES, resolveMarkDate } from './kline/klineMarks'
 
 import { CHIP_AVG, CHIP_W, ChipPrimitive, chipDist, drawChipCanvas, turnoverFor } from './kline/chips'
 
@@ -116,6 +117,12 @@ class GapPaneRenderer {
         const y = Math.min(b.y1, b.y2) * vr, h = Math.max(2, Math.abs(b.y2 - b.y1) * vr)
         ctx.fillStyle = b.color
         ctx.fillRect(x, y, w, h)
+        if (b.label) {   // 标注价格带: 左上角写名称
+          ctx.font = `${Math.round(10.5 * vr)}px ui-sans-serif, system-ui, sans-serif`
+          ctx.fillStyle = b.textColor || '#c8a876'
+          ctx.textBaseline = 'top'
+          ctx.fillText(b.label, x + 4 * hr, y + 2 * vr)
+        }
       }
     })
   }
@@ -129,17 +136,23 @@ class GapPaneView {
       x1: ts.timeToCoordinate(g.t1), x2: ts.timeToCoordinate(g.t2),
       y1: series.priceToCoordinate(g.lo), y2: series.priceToCoordinate(g.hi), color: g.color,
     })) : []
+    // 问答标注的价格带: 横贯整个可见区
+    if (ts && series) for (const z of this._src.zones) {
+      this._boxes.push({ x1: 0, x2: ts.width(), y1: series.priceToCoordinate(z.lo), y2: series.priceToCoordinate(z.hi),
+                         color: 'rgba(200,168,118,0.13)', label: z.label, textColor: '#c8a876' })
+    }
   }
   renderer() { return new GapPaneRenderer(this._boxes) }
   zOrder() { return 'bottom' }
 }
 class GapPrimitive {
-  constructor() { this.gaps = []; this.chart = null; this.series = null; this._view = new GapPaneView(this) }
+  constructor() { this.gaps = []; this.zones = []; this.chart = null; this.series = null; this._view = new GapPaneView(this) }
   attached(p) { this.chart = p.chart; this.series = p.series; this._req = p.requestUpdate }
   detached() { this.chart = null; this.series = null }
   updateAllViews() { this._view.update() }
   paneViews() { return [this._view] }
   setGaps(gaps) { this.gaps = gaps; this._req?.() }
+  setZones(zones) { this.zones = zones; this._req?.() }
 }
 
 // 买卖点"价位圆点 + 虚线连回成交价": lightweight-charts 的 marker 只有 above/below/inBar
@@ -243,7 +256,7 @@ class KCandleSeries {
 // cost / actions: 持有该票时画成本线与买卖点(榜单里的票没持仓就都为空, 什么也不画)。
 // ⚠️ 两者走 ref + 独立 effect 重画, **不进主 effect 依赖** —— 否则改一下成本/流水
 // 就把整张 K 线重新拉一次网络(与下面 volMode 同一个坑)。
-export default function ProKline({ code, days = 250, height = 460, fill = false, lhbDate = '', cost = null, actions = null, period = 'day' }) {
+export default function ProKline({ code, days = 250, height = 460, fill = false, lhbDate = '', cost = null, actions = null, period = 'day', marks = null }) {
   const isDay = period === 'day'   // 周/月: 走 TDX kline, 关掉"点蜡烛看分时"和续史加载(那是日K概念)
   const mkt = /^HK\./i.test(String(code || '')) ? 'HK' : /^US\./i.test(String(code || '')) ? 'US' : 'A'
   const volUnit = mkt === 'A' ? '手' : '股'
@@ -266,6 +279,8 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
   const costRef = useRef(cost)
   const actionsRef = useRef(actions)
   const costLineRef = useRef(null)
+  const marksRef = useRef(marks)           // 问答标注: 参照/买点/卖点/止损线、价格带、标注点
+  const markLinesRef = useRef([])
   const markersRef = useRef(null)          // { candle, api } —— 换图后要重建
   const overlayCandleRef = useRef(null)
   const [legend, setLegend] = useState(null)
@@ -316,6 +331,18 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
       try { candle.removePriceLine(costLineRef.current) } catch { /* 图已销毁 */ }
       costLineRef.current = null
     }
+    for (const pl of markLinesRef.current) { try { candle.removePriceLine(pl) } catch { /* 图已销毁 */ } }
+    markLinesRef.current = []
+    const mk = marksRef.current || []
+    for (const k of mk) {
+      if (k.type !== 'line' || !(k.price > 0)) continue
+      markLinesRef.current.push(candle.createPriceLine({
+        price: k.price, color: MARK_COLORS[k.role] || MARK_COLORS.ref, lineWidth: k.role === 'ref' ? 1 : 2,
+        lineStyle: k.role === 'buy' || k.role === 'sell' ? LineStyle.Solid : LineStyle.Dashed,
+        axisLabelVisible: true, title: MARK_NAMES[k.role] || '',
+      }))
+    }
+    seriesRef.current?.gapPrim?.setZones(mk.filter(k => k.type === 'zone'))
     const c = costRef.current
     if (c != null && c > 0) {
       costLineRef.current = candle.createPriceLine({
@@ -343,6 +370,17 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
       shape: g.isBuy ? 'arrowUp' : 'arrowDown',
       text: (g.isBuy ? 'B' : 'S') + (g.n > 1 ? String(g.n) : ''),
     }))
+    const times = bars.map(b => b.time)
+    for (const k of mk) {
+      if (k.type !== 'point') continue
+      const t = resolveMarkDate(k.date, times)
+      if (!t) continue
+      const bar = barByTime.get(t)
+      const above = k.price >= (bar.high + bar.low) / 2
+      markers.push({ time: t, position: above ? 'aboveBar' : 'belowBar', color: MARK_COLORS[k.role] || MARK_COLORS.watch,
+                     shape: 'circle', text: k.tag || '' })
+    }
+    markers.sort((x, y) => (x.time < y.time ? -1 : x.time > y.time ? 1 : 0))
     if (!markersRef.current) markersRef.current = createSeriesMarkers(candle, markers)
     else markersRef.current.setMarkers(markers)
     // 圆点钉在该日成交均价 + 虚线连到影线外的箭头(补 marker 只有箭头这层缺失)
@@ -360,8 +398,9 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
   useEffect(() => {
     costRef.current = cost
     actionsRef.current = actions
+    marksRef.current = marks
     drawOverlay()
-  }, [cost, actions, drawOverlay])
+  }, [cost, actions, marks, drawOverlay])
   const xhairRef = useRef(false)                   // 两图光标互相同步时防回环
   const depthRef = useRef(days)                    // 当前已加载的K线深度(根数), 往左拖到头自动升档
   const moreBusyRef = useRef(false)
@@ -437,7 +476,20 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
       timeScale: { ...TIME_SCALE, visible: false },
     })
     chartRef.current = chart
-    const candle = chart.addCustomSeries(new KCandleSeries())
+    // 纵轴把标注价位也纳入: 止损/参照线在可见K线高低之外时照样看得见
+    const candle = chart.addCustomSeries(new KCandleSeries(), {
+      autoscaleInfoProvider: (orig) => {
+        const r = orig()
+        const ps = (marksRef.current || []).flatMap(k => k.type === 'line' ? [k.price] : k.type === 'zone' ? [k.lo, k.hi] : [])
+          .filter(x => x > 0)
+        if (!r || !ps.length) return r
+        // 离可见区太远的价位(如 40% 外的远端支撑)不纳入, 否则K线被压扁; 它们仍画线, 缩放过去能看到
+        const { minValue: lo, maxValue: hi } = r.priceRange
+        const near = ps.filter(x => x >= lo * 0.8 && x <= hi * 1.25)
+        if (!near.length) return r
+        return { ...r, priceRange: { minValue: Math.min(lo, ...near), maxValue: Math.max(hi, ...near) } }
+      },
+    })
     const mas = MA_DEFS.map(m => chart.addSeries(LineSeries, { color: m.c, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }))
     const gapPrim = new GapPrimitive()
     candle.attachPrimitive(gapPrim)

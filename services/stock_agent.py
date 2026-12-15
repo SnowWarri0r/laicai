@@ -1214,7 +1214,7 @@ async def _tool_get_trend(code: str, days: int = 20) -> dict:
                 code=bare6, name=out.get("name") or "", structure=structure,
                 vol_label=vol_kind)
             if png:
-                out["chart_url"] = chart_render.save_png(png)
+                out["chart_url"] = chart_render.save_png(png, bare6)
                 out["_chart_png_b64"] = _b64.b64encode(png).decode()
                 out["_chart_media"] = "image/png"
                 # 图轴上写了口径, 这里再用文字说一遍: 模型读文字比读轴标签稳
@@ -2895,7 +2895,12 @@ async def _tool_rule_library_search(query: str = "", system: str = "") -> dict:
     if not q:
         return {"error": "query 必填"}
     hits = await asyncio.to_thread(rl.search, q, (system or "").strip(), 8)
-    return {"stance": "opinion", "query": q, "rules": hits,
+    # 用户自己的规则单独再查一遍: 查询词与之字面重合少时也要带出来, 由模型判断是否适用
+    mine = [r for r in await asyncio.to_thread(rl.search, q, "mine", 4) if r["id"] not in {h["id"] for h in hits}]
+    if not mine and not any(h.get("mine") for h in hits):
+        mine = [{k: r[k] for k in ("id", "system", "title", "text") if k in r} | ({"evidence": r["evidence"]} if r.get("evidence") else {})
+                for r in rl.rules() if r.get("mine")][:12]
+    return {"stance": "opinion", "query": q, "rules": hits, **({"mine_rules": mine} if mine else {}),
             "说明": "规则库=按打法体系(打板/波段/低吸/复盘/通用)整理的交易规则与主题卡片; confidence=整理时对原意把握的程度; "
                     "主题卡片的 premise=适用前提, invalid_when=失效条件, recent_change=2023 年后的变化"}
 

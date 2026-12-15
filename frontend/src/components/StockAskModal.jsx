@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import AskInput from './ask/AskInput'
 import { MiniMarkdown, DraftAnswer, draftText, sharedPrefix, markFailed, SourcesBlock, ToolCallStrip, startRun, startDeepDive, followRun, liveRuns, cancelRun,
-         cancelTask } from './askShared'
+         cancelTask, visibleCharts } from './askShared'
 import { TaskStrip, TaskCard, InterjectList } from './AgentTasks'
 import { lastTurn, newTurn, turnsFromMessages, histForAgent, interject, withdrawFrom, handleInterjectEv, useSessionTasks } from './askTurns'
 import ImageZoom from './ImageZoom'
@@ -395,9 +395,9 @@ export default function StockAskModal({ stock, onClose, initialQuestion = '' }) 
               <InterjectList items={it.interjects} onWithdraw={withdraw} />
               <div className="mt-2 px-3 py-2.5 rounded-lg bg-accent/8 border border-accent/25">
                 <ToolCallStrip steps={it.steps} settled={it.answer != null || it.done} />
-                {(it.charts || []).length > 0 && (
+                {visibleCharts(it.charts, it.answer ?? it.draft).length > 0 && (
                   <div className="flex flex-col gap-2 mb-2">
-                    {it.charts.map((src, k) => (
+                    {visibleCharts(it.charts, it.answer ?? it.draft).map((src, k) => (
                       <ImageZoom key={k} src={src} alt="K线图"
                         className="w-full max-w-[640px] rounded-lg border border-border-subtle block" />
                     ))}
