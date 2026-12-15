@@ -23,6 +23,21 @@ const MARK_LINE = '#e06666', MARK_ZONE = '#5b8def', MARK_POINT = '#e8a33d'
 // 点的角色: 观察(琥珀) / 复盘卖点(红) / 复盘买回点(绿)
 const ROLE_COLOR = { watch: MARK_POINT, sell: '#ef5b5b', buy: '#3fbf7f' }
 
+// 成交时刻(只到分钟) → 分时序号。A股分钟线按结束时刻标注(标 09:31 的那根 = 09:30~09:31),
+// 所以 HH:MM:ss 成交落在标 HH:MM+1 的那根; 集合竞价(09:25)落在第一根; 午休/收盘后落在之前最近一根。
+export function tradeBarIndex(rows, hhmm, endLabeled = true) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || '')
+  if (!m || !rows.length) return null
+  let mins = +m[1] * 60 + +m[2] + (endLabeled ? 1 : 0)
+  const want = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`
+  let idx = 0
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].time.slice(0, 5) <= want) idx = i
+    else break
+  }
+  return idx
+}
+
 export function MinuteChart({ points, prevClose, actions = [], day, height = 410,
                              session = 'cn', volUnit = '手', tickMode = false,  // eslint-disable-line no-unused-vars
                              tz = null,      // 'America/New_York': 轴是美东时间, 成交时刻(北京时间)要先换算再对点
@@ -57,17 +72,13 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
     const today = isUs ? norm(usTodayDate())
       : `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`
     const matchDay = norm(dayRef.current) || today
-    // 分钟(HH:MM) → 该分钟第一个序号
-    const minIdx = new Map()
-    rows.forEach((r, i) => { const m = r.time.slice(0, 5); if (!minIdx.has(m)) minIdx.set(m, i) })
     const byKey = new Map()
     for (const a of (actionsRef.current || [])) {
       if (norm(a.trade_date) !== matchDay || !a.at_time) continue
       // at_time 是北京时间; 美股轴是美东(trade_date 也是美东交易日), 按 Intl 换算(夏令时自动对)。港股与北京同时区
       const t = isUs ? bjToEtTime(String(a.trade_date).slice(0, 10), String(a.at_time)) : a.at_time
       if (!t) continue
-      const m = String(t).slice(0, 5)
-      const idx = minIdx.has(m) ? minIdx.get(m) : null
+      const idx = tradeBarIndex(rows, String(t).slice(0, 5), !isUs)
       if (idx == null) continue
       const isBuy = ACQUIRE.has(a.action_type)
       const k = `${isBuy ? 'B' : 'S'}@${idx}`
