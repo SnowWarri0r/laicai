@@ -31,12 +31,14 @@ def lib(tmp_path, monkeypatch):
     con.close()
     monkeypatch.setenv("LICAI_RULE_LIBRARY", str(tmp_path))
     monkeypatch.setenv("LICAI_RULE_LIBRARY_MINE", str(tmp_path / "mine-none"))
+    monkeypatch.setenv("LICAI_RULE_LIBRARY_EXT", str(tmp_path / "ext-none"))
     return tmp_path
 
 
 def test_missing_dir_is_unavailable(tmp_path, monkeypatch):
     monkeypatch.setenv("LICAI_RULE_LIBRARY", str(tmp_path / "none"))
     monkeypatch.setenv("LICAI_RULE_LIBRARY_MINE", str(tmp_path / "mine-none"))
+    monkeypatch.setenv("LICAI_RULE_LIBRARY_EXT", str(tmp_path / "ext-none"))
     assert not rl.available()
     assert rl.search("炸板") == []
     assert rl.search_notes("一字定方向") == []
@@ -82,3 +84,16 @@ def test_personal_rules_join_search(lib, tmp_path, monkeypatch):
     assert m["mine"] and m["system"] == "我的规则·打板" and m["evidence"]["n"] == 120
     assert [r["id"] for r in rl.search("炸板", system="我的规则")] == ["m1"]
     assert rl.stats()["rules"]["mine"] == 1
+
+
+def test_external_research_layer(lib, tmp_path, monkeypatch):
+    ext = tmp_path / "ext"
+    ext.mkdir()
+    (ext / "rules.json").write_text(json.dumps([
+        {"id": "e1", "system": "band", "title": "炸板后N字反包", "text": "断板 1~3 天守 5 日线再涨停。",
+         "source": "某研究 2026H2", "evidence": {"summary": "本机复核一致"}}], ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setenv("LICAI_RULE_LIBRARY_EXT", str(ext))
+    e = {r["id"]: r for r in rl.search("炸板")}["e1"]
+    assert e["ext"] and "mine" not in e and e["system"] == "外部研究·波段" and e["source"] == "某研究 2026H2"
+    assert [r["id"] for r in rl.search("炸板", system="外部研究")] == ["e1"]
+    assert rl.stats()["rules"]["ext"] == 1

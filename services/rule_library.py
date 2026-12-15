@@ -14,6 +14,9 @@
 另有一个可选的个人规则目录(默认 ~/data/rule-library-mine, 环境变量 LICAI_RULE_LIBRARY_MINE 可改), 放使用者
 自己总结的打法, 与上面的规则库分开存放(重新同步规则库时不会覆盖)。其中 rules.json 格式同上, system 缺省为
 mine(我的规则); 可多带 evidence 字段, 记录这条规则在历史数据上的验证结果。检索时个人规则略加分。
+
+外部研究目录(默认 ~/data/rule-library-ext, 环境变量 LICAI_RULE_LIBRARY_EXT 可改)放第三方的实证统计、研究文章拆出的
+规则, 格式同上, system 缺省为 ext(外部研究); 可带 source(出处与样本口径)与 evidence(本机复核结果)。不加分。
 """
 from __future__ import annotations
 
@@ -24,7 +27,7 @@ import sqlite3
 from pathlib import Path
 
 SYSTEMS = {"aggressive": "打板", "band": "波段", "dip": "低吸", "review": "复盘", "common": "通用", "theme": "主题卡片",
-           "mine": "我的规则"}
+           "mine": "我的规则", "ext": "外部研究"}
 _cache: dict = {"key": None, "rules": []}
 
 
@@ -36,6 +39,10 @@ def _mine_dir() -> Path:
     return Path(os.environ.get("LICAI_RULE_LIBRARY_MINE") or Path.home() / "data" / "rule-library-mine").expanduser()
 
 
+def _ext_dir() -> Path:
+    return Path(os.environ.get("LICAI_RULE_LIBRARY_EXT") or Path.home() / "data" / "rule-library-ext").expanduser()
+
+
 def _mtime(p: Path) -> float:
     try:
         return p.stat().st_mtime
@@ -45,8 +52,8 @@ def _mtime(p: Path) -> float:
 
 def _load() -> list:
     d = _dir()
-    rp, tp, mp = d / "rules.json", d / "themes.json", _mine_dir() / "rules.json"
-    key = (str(d), _mtime(rp), _mtime(tp), str(mp), _mtime(mp))
+    rp, tp, mp, ep = d / "rules.json", d / "themes.json", _mine_dir() / "rules.json", _ext_dir() / "rules.json"
+    key = (str(d), _mtime(rp), _mtime(tp), str(mp), _mtime(mp), str(ep), _mtime(ep))
     if _cache["key"] == key:
         return _cache["rules"]
     out = []
@@ -75,6 +82,13 @@ def _load() -> list:
                     out.append({**r, "system": r.get("system") or "mine", "mine": True})
         except (OSError, ValueError):
             pass
+    if key[6]:
+        try:
+            for r in json.loads(ep.read_text(encoding="utf-8")):
+                if r.get("title") and r.get("text"):
+                    out.append({**r, "system": r.get("system") or "ext", "ext": True})
+        except (OSError, ValueError):
+            pass
     _cache.update(key=key, rules=out)
     return out
 
@@ -95,7 +109,7 @@ def available() -> bool:
 def stats() -> dict:
     by: dict = {}
     for r in rules():
-        k = "mine" if r.get("mine") else r["system"]
+        k = "mine" if r.get("mine") else "ext" if r.get("ext") else r["system"]
         by[k] = by.get(k, 0) + 1
     n = 0
     db = _notes_db()
@@ -131,7 +145,7 @@ def search(query: str, system: str = "", limit: int = 8) -> list:
     sys_key = _resolve_system(system)
     scored = []
     for r in rules():
-        if sys_key and r["system"] != sys_key and not (sys_key == "mine" and r.get("mine")):
+        if sys_key and r["system"] != sys_key and not (sys_key in ("mine", "ext") and r.get(sys_key)):
             continue
         s = (3 * len(q & _grams(r["title"])) + 2 * len(q & _grams(" ".join(r.get("tags") or [])))
              + len(q & _grams(r["text"])))
@@ -142,14 +156,16 @@ def search(query: str, system: str = "", limit: int = 8) -> list:
     out = []
     for _, r in scored[:limit]:
         label = SYSTEMS.get(r["system"], r["system"])
-        if r.get("mine") and r["system"] != "mine":
-            label = f"我的规则·{label}"
+        for layer in ("mine", "ext"):
+            if r.get(layer) and r["system"] != layer:
+                label = f"{SYSTEMS[layer]}·{label}"
         item = {"id": r["id"], "system": label, "kind": r.get("kind", ""),
                 "title": r["title"], "text": r["text"]}
-        if r.get("mine"):
-            item["mine"] = True
+        for layer in ("mine", "ext"):
+            if r.get(layer):
+                item[layer] = True
         for k in ("when", "indicators", "params", "confidence", "tags", "hard", "premise", "invalid_when",
-                  "recent_change", "dates", "evidence"):
+                  "recent_change", "dates", "evidence", "source"):
             if r.get(k):
                 item[k] = r[k]
         out.append(item)
