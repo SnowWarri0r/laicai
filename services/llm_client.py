@@ -737,7 +737,7 @@ def _retry_on_oauth_401(
 def call_claude(
     user_prompt: str,
     system: str | None = None,
-    model: str = "claude-sonnet-5",
+    model: str = "balanced",
     max_tokens: int = 2048,
     _retried: bool = False,
 ) -> str:
@@ -877,7 +877,7 @@ def _read_stream(resp, on_text) -> dict:
 def call_claude_messages(
     messages: list,
     system: str | None = None,
-    model: str = "claude-opus-5-5",
+    model: str = "smart",
     max_tokens: int = 2048,
     tools: list | None = None,
     thinking: bool = False,

@@ -23,8 +23,8 @@ from __future__ import annotations
 import asyncio
 import json as _json
 
-_MODEL_LENS = "claude-sonnet-5"     # 四层并行, 用均衡档
-_MODEL_SYNTH = "claude-sonnet-5"
+_MODEL_LENS = "balanced"     # 四层并行, 用均衡档
+_MODEL_SYNTH = "balanced"
 _MAX_TOK_LENS = 1800
 _MAX_TOK_SYNTH = 2200
 

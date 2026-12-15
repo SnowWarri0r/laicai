@@ -204,7 +204,7 @@ async def generate_briefing_for_stock(stock_code: str, stock_name: str,
     try:
         raw = await asyncio.to_thread(
             call_claude, user_prompt, SYSTEM_PROMPT,
-            "claude-sonnet-5", 1200,
+            "balanced", 1200,
         )
         parsed = json.loads(_strip_to_json(raw))
     except Exception as e:
@@ -238,7 +238,7 @@ async def generate_briefing_for_stock(stock_code: str, stock_name: str,
 
 async def _ask(user_prompt: str) -> dict:
     from services.llm_client import call_claude
-    raw = await asyncio.to_thread(call_claude, user_prompt, SYSTEM_PROMPT, "claude-sonnet-5", 1200)
+    raw = await asyncio.to_thread(call_claude, user_prompt, SYSTEM_PROMPT, "balanced", 1200)
     return json.loads(_strip_to_json(raw))
 
 

@@ -3,15 +3,15 @@ import { api } from '../../hooks/useApi'
 
 const FORMATS = [
   { value: 'anthropic', label: 'Anthropic Messages', url: 'https://api.anthropic.com', path: '/v1/messages',
-    map: '{"smart":"claude-opus-5-5","fast":"claude-sonnet-5-5"}' },
+    map: '{"smart":"claude-opus-5-5","balanced":"claude-sonnet-5-5","fast":"claude-sonnet-5-5"}' },
   { value: 'openai-responses', label: 'OpenAI Responses', url: 'https://api.openai.com/v1', path: '/v1/responses',
     map: '{"smart":"gpt-5","balanced":"gpt-5","fast":"gpt-5-mini"}' },
   { value: 'openai-chat', label: 'OpenAI Chat Completions', url: 'https://中转站域名/v1', path: '/v1/chat/completions',
     map: '{"smart":"deepseek-chat","balanced":"deepseek-chat","fast":"deepseek-chat"}' },
   { value: 'claude-code', label: '本机 Claude Code（订阅）', url: '', path: '',
-    map: '{"smart":"claude-opus-5-5","fast":"claude-sonnet-5-5"}' },
+    map: '{"smart":"claude-opus-5-5","balanced":"claude-sonnet-5-5","fast":"claude-sonnet-5-5"}' },
   { value: 'codex', label: '本机 Codex（ChatGPT 订阅）', url: '', path: '',
-    map: '{"smart":"gpt-6-astra","fast":"gpt-6-luna"}' },
+    map: '{"smart":"gpt-6-astra","balanced":"gpt-6-luna","fast":"gpt-6-luna"}' },
 ]
 
 export function LLMConfigSection() {
@@ -180,7 +180,7 @@ export function LLMConfigSection() {
             value={modelMap} onChange={e => setModelMap(e.target.value)}
           />
           <p className="text-[10px] text-text-muted mt-0.5">
-            逻辑名 smart / balanced / fast → 实际模型名；也可直接映射完整模型名（如 "claude-opus-5-5": "gpt-5"），代码里写死的模型名会被改发到映射后的模型
+            所有 AI 功能只按三档取模型：smart（问问市场、情绪 / 板块 / 持仓解读）、balanced（新闻、早报、基本面、多视角等批量分析）、fast（盯盘员深挖筛选）。只填要改的档，其余用默认
           </p>
         </div>
       </div>
