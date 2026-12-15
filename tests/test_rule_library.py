@@ -97,3 +97,30 @@ def test_external_research_layer(lib, tmp_path, monkeypatch):
     assert e["ext"] and "mine" not in e and e["system"] == "外部研究·波段" and e["source"] == "某研究 2026H2"
     assert [r["id"] for r in rl.search("炸板", system="外部研究")] == ["e1"]
     assert rl.stats()["rules"]["ext"] == 1
+
+
+def test_recheck_verdict_and_evidence_view():
+    from datetime import date
+    from services import rule_library as rl
+    assert rl.verdict(0.015, 0.02, 50) == "一致"
+    assert rl.verdict(0.015, -0.004, 50) == "变弱"
+    assert rl.verdict(0.015, -0.02, 50) == "反向"
+    assert rl.verdict(-0.002, 0.03, 50) == "偏离"
+    assert rl.verdict(-0.002, 0.001, 50) == "一致"
+    assert rl.verdict(0.015, 0.05, 10) == "样本不足"
+    assert rl.verdict(0.015, None, 0) == "样本不足"
+
+    rule = {"id": "m", "evidence": {"summary": "s", "as_of": "2026-12-10",
+                                    "recheck": {"script": "x.py", "metric": "mean", "label": "期望", "baseline": 0.015}}}
+    v = rl.evidence_view(rule["evidence"], date(2026, 12, 15))
+    assert v["oos_status"] == "未复核" and v["age_days"] == 5 and "recheck" not in v
+    res = rl.parse_recheck('事件数 40\nRECHECK {"n": 40, "mean": -0.02, "win": 0.2}\n')
+    rec = rl.apply_recheck(rule, res, "2027-02-01")
+    assert rec == {"date": "2027-02-01", "from": "2026-12-10", "n": 40, "value": -0.02, "win": 0.2, "verdict": "反向"}
+    assert rule["evidence"]["summary"] == "s" and len(rule["evidence"]["rechecks"]) == 1
+    v = rl.evidence_view(rule["evidence"], date(2027, 2, 2))
+    assert v["oos_status"] == "反向" and v["oos_recheck"]["baseline"] == 0.015 and not v.get("recheck_due")
+    assert rl.evidence_view(rule["evidence"], date(2027, 6, 1))["recheck_due"] is True
+    assert rl.evidence_view({"summary": "s", "as_of": "2026-12-10"}, date(2026, 12, 15))["oos_status"] == "无复核脚本"
+    assert "oos_status" not in rl.evidence_view({"summary": "尚未回测。"})
+    assert rl.parse_recheck("no line") is None

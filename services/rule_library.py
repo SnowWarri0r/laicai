@@ -17,6 +17,17 @@ mine(我的规则); 可多带 evidence 字段, 记录这条规则在历史数据
 
 外部研究目录(默认 ~/data/rule-library-ext, 环境变量 LICAI_RULE_LIBRARY_EXT 可改)放第三方的实证统计、研究文章拆出的
 规则, 格式同上, system 缺省为 ext(外部研究); 可带 source(出处与样本口径)与 evidence(本机复核结果)。不加分。
+
+evidence 记下得出结论时的事实链, 之后只用截止日以后的新数据复核(样本外), 不拿新数据回头改写原证据:
+
+    summary      结论与关键数字
+    as_of        证据所用数据的截止日;  window  样本区间;  falsify_if  什么结果算被推翻(给人看的一句话)
+    recheck      可选, 复核口径 {script, metric, label, baseline, min_n?, band?}: script 相对规则目录, 只统计
+                 事件日晚于 as_of 的样本, 末行输出 `RECHECK {"n":…, metric:…, "win":…}`; baseline 为原证据的该指标
+    rechecks     复核记录, 由 scripts/rule_recheck.py 追加 {date, from, n, value, win, verdict}
+
+复核结论只比较方向: 与原证据同号为「一致」, 落进 ±band(默认 0.5%) 为「变弱」, 异号为「反向」,
+原证据本身在 ±band 内而新数据走出方向为「偏离」, 样本数不到 min_n(默认 30) 为「样本不足」。
 """
 from __future__ import annotations
 
@@ -24,6 +35,7 @@ import json
 import os
 import re
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 SYSTEMS = {"aggressive": "打板", "band": "波段", "dip": "低吸", "review": "复盘", "common": "通用", "theme": "主题卡片",
@@ -97,6 +109,84 @@ def rules() -> list:
     return _load()
 
 
+BAND, MIN_N, REVIEW_DAYS = 0.005, 30, 45
+
+
+def verdict(baseline: float, value, n: int, min_n: int = MIN_N, band: float = BAND) -> str:
+    """样本外复核结论: 只比较新数据上的指标与原证据的方向。"""
+    if value is None or n < min_n:
+        return "样本不足"
+    sign = lambda x: 0 if abs(x) < band else (1 if x > 0 else -1)
+    b, v = sign(baseline), sign(value)
+    if b == v:
+        return "一致"
+    if b == 0:
+        return "偏离"
+    return "变弱" if v == 0 else "反向"
+
+
+def evidence_view(ev: dict, today: date | None = None) -> dict:
+    """给问答看的证据: 原结论 + 截止日 + 最近一次样本外复核, 不带复核口径与完整历史。"""
+    if not isinstance(ev, dict):
+        return ev
+    today = today or date.today()
+    out = {k: ev[k] for k in ("summary", "n", "as_of", "window", "falsify_if", "data") if ev.get(k) not in (None, "")}
+    rc, hist = ev.get("recheck"), ev.get("rechecks") or []
+    if not ev.get("as_of"):
+        return out
+    last = hist[-1] if hist else None
+    if last:
+        out["oos_recheck"] = {k: last.get(k) for k in ("date", "from", "n", "value", "win", "verdict")}
+        if rc:
+            out["oos_recheck"]["metric"] = rc.get("label") or rc.get("metric")
+            out["oos_recheck"]["baseline"] = rc.get("baseline")
+    try:
+        age = (today - date.fromisoformat(ev["as_of"])).days
+    except ValueError:
+        age = None
+    if age is not None:
+        out["age_days"] = age
+    if not rc:
+        out["oos_status"] = "无复核脚本"
+    elif not last:
+        out["oos_status"] = "未复核"
+    else:
+        out["oos_status"] = last.get("verdict")
+        try:
+            if (today - date.fromisoformat(last["date"])).days > REVIEW_DAYS:
+                out["recheck_due"] = True
+        except (KeyError, ValueError):
+            pass
+    return out
+
+
+def apply_recheck(rule: dict, result: dict, today: str, keep: int = 24) -> dict | None:
+    """把一次复核脚本的输出记到 rule.evidence.rechecks 末尾, 返回这条记录。原证据字段不动。"""
+    ev = rule.get("evidence") or {}
+    rc = ev.get("recheck")
+    if not rc or not ev.get("as_of"):
+        return None
+    n = int(result.get("n") or 0)
+    value = result.get(rc["metric"])
+    rec = {"date": today, "from": ev["as_of"], "n": n,
+           "value": None if value is None else round(float(value), 4),
+           "win": None if result.get("win") is None else round(float(result["win"]), 4),
+           "verdict": verdict(float(rc["baseline"]), value, n, int(rc.get("min_n", MIN_N)), float(rc.get("band", BAND)))}
+    ev["rechecks"] = (ev.get("rechecks") or [])[-(keep - 1):] + [rec]
+    rule["evidence"] = ev
+    return rec
+
+
+def parse_recheck(stdout: str) -> dict | None:
+    for line in reversed((stdout or "").splitlines()):
+        if line.startswith("RECHECK "):
+            try:
+                return json.loads(line[8:])
+            except ValueError:
+                return None
+    return None
+
+
 def _notes_db() -> Path | None:
     p = _dir() / "notes.sqlite"
     return p if p.exists() else None
@@ -167,7 +257,7 @@ def search(query: str, system: str = "", limit: int = 8) -> list:
         for k in ("when", "indicators", "params", "confidence", "tags", "hard", "premise", "invalid_when",
                   "recent_change", "dates", "evidence", "source"):
             if r.get(k):
-                item[k] = r[k]
+                item[k] = evidence_view(r[k]) if k == "evidence" else r[k]
         out.append(item)
     return out
 

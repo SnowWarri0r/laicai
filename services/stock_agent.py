@@ -2910,11 +2910,12 @@ async def _tool_rule_library_search(query: str = "", system: str = "") -> dict:
     # 用户自己的规则单独再查一遍: 查询词与之字面重合少时也要带出来, 由模型判断是否适用
     mine = [r for r in await asyncio.to_thread(rl.search, q, "mine", 4) if r["id"] not in {h["id"] for h in hits}]
     if not mine and not any(h.get("mine") for h in hits):
-        mine = [{k: r[k] for k in ("id", "system", "title", "text") if k in r} | ({"evidence": r["evidence"]} if r.get("evidence") else {})
+        mine = [{k: r[k] for k in ("id", "system", "title", "text") if k in r} | ({"evidence": rl.evidence_view(r["evidence"])} if r.get("evidence") else {})
                 for r in rl.rules() if r.get("mine")][:12]
     return {"stance": "opinion", "query": q, "rules": hits, **({"mine_rules": mine} if mine else {}),
             "说明": "规则库=按打法体系(打板/波段/低吸/复盘/通用)整理的交易规则与主题卡片; confidence=整理时对原意把握的程度; "
-                    "主题卡片的 premise=适用前提, invalid_when=失效条件, recent_change=2023 年后的变化"}
+                    "主题卡片的 premise=适用前提, invalid_when=失效条件, recent_change=2023 年后的变化; "
+                    "evidence.as_of=证据数据截止日, oos_status=截止日之后新数据上的复核结论(一致/变弱/反向/偏离/样本不足/未复核/无复核脚本)"}
 
 
 async def _tool_rule_library_notes(query: str = "", since: str = "", until: str = "", doc_id: str = "") -> dict:
