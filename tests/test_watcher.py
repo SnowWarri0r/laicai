@@ -589,3 +589,17 @@ def test_books_drift_stops_after_daily_tries(db, monkeypatch):
         with pytest.raises(w.Skip):
             asyncio.run(w.check_books_drift())
     assert len(calls) == w.CASH_TRIES
+
+
+def test_redline_finding_states():
+    from services import abnormal_move as am
+    d = [f"2026-01-{i + 1:02d}" if i < 31 else f"2026-02-{i - 30:02d}" for i in range(40)]
+    flat = am.compute("sz_main", [(x, 10.0) for x in d], {x: 1000.0 for x in d})
+    assert w.redline_finding("000001", "虚构", flat, d[-1]) is None
+    px = [10.0] * 30 + [10.0 * 1.0718 ** k for k in range(1, 11)]
+    hot = am.compute("sz_main", list(zip(d, px)), {x: 1000.0 for x in d})
+    f = w.redline_finding("000001", "虚构", hot, d[-1])
+    assert f["level"] == "warn" and f["key"].endswith("::hit") and "已触发" in f["summary"]
+    near = {**hot, "today": {"cap": 21.0, "room": 0.02, "binding": "10日偏离", "triggered": []}}
+    f = w.redline_finding("000001", "虚构", near, d[-1])
+    assert f["level"] == "info" and f["key"].endswith("::near") and "2.0%" in f["summary"]

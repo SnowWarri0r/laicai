@@ -44,3 +44,20 @@ def test_index_rise_offsets_deviation():
 def test_short_history_returns_none():
     d = _days(20)
     assert am.compute("sh_main", [(x, 10.0) for x in d], {x: 1.0 for x in d}) is None
+
+
+def test_today_red_line_room_and_trigger():
+    d = _days(40)
+    r = am.compute("sz_main", [(x, 10.0) for x in d], {x: 1000.0 for x in d})
+    assert r["today"] == {"cap": 20.0, "room": 1.0, "binding": "10日偏离", "triggered": []}
+    px = [10.0] * 30 + [10.0 * 1.0718 ** k for k in range(1, 11)]
+    r = am.compute("sz_main", list(zip(d, px)), {x: 1000.0 for x in d})
+    assert "10日偏离" in r["today"]["triggered"] and r["today"]["room"] <= 0
+
+
+def test_patch_today_only_when_prev_close_matches():
+    c = [("2026-01-01", 10.0)]
+    assert am._patch_today(c, "2026-01-02", {"prev_close": 10.01, "price": 10.5, "volume_hand": 5})[-1] == ("2026-01-02", 10.5)
+    assert am._patch_today(c, "2026-01-02", {"prev_close": 9.0, "price": 10.5, "volume_hand": 5}) == c      # 除权
+    assert am._patch_today(c, "2026-01-02", {"prev_close": 10.0, "price": 10.0, "volume_hand": 0}) == c    # 停牌
+    assert am._patch_today(c, "2026-01-01", {"prev_close": 10.0, "price": 11.0, "volume_hand": 5}) == c    # 已有当天

@@ -26,6 +26,8 @@ key 是去重键(检测器 + 标的 + 状态), 同一 key 只记一次; 状态�
   notice       A 股持仓与观察池的新公告: 标题命中 NOTICE_KEYS(减持/问询/立案/业绩预告/质押/重组…)的记下,
                交给 watch_dig 由模型判断值不值得读, 子 agent 读原文; 读出实质内容才显示(watch_dig.QUIET)。
                每 30 分钟扫一次, 只看第一次运行之后发布的(app_config.watch_notice_since)。
+  redline      A 股持仓尾盘(14:30~14:57)已触发严重异常波动, 或现价离当天的严重异动红线不到 REDLINE_ROOM
+               (按基准指数当天实际涨跌算, 见 services.abnormal_move); 状态变了(接近 → 越线)换 key 再记一条。
   vwap_break   A 股持仓盘中冲到分时均价线上方 ≥ min_peak 之后跌破(低于均价 margin、持续 hold_min 分钟, after 之后才算)。
                每只每天一次, 10:00~15:00 每分钟看一次(intraday_loop)。参数与历史同类文案由插件 watch_events.vwap_break 给。
 新记下的发现交给 watch_dig 判断要不要派子 agent 查原因, 查到补充挂在那条发现下(dig_status / dig_result)。
@@ -427,6 +429,55 @@ async def check_close_events() -> list[dict]:
     note(f"分时 {got}/{total} 只")
     if got < total:
         alert(f"{total - got} 只拿不到今天的 TDX 分时")
+    return await record(out, date) if out else []
+
+
+# ---------------- 尾盘严重异动红线 ----------------
+REDLINE_ROOM = 0.03
+
+
+def redline_finding(code: str, name: str, r: dict, date: str) -> dict | None:
+    """abnormal_move.compute 的结果 → 发现; 离红线还远返回 None。"""
+    t = (r or {}).get("today") or {}
+    room, hit = t.get("room"), t.get("triggered") or []
+    if not hit and (room is None or room > REDLINE_ROOM):
+        return None
+    sv = r["severe"]
+    facts = (f"10 日偏离 {sv['d10'] * 100:+.1f}%(红线 +100%), 30 日偏离 {sv['d30'] * 100:+.1f}%(红线 +200%), "
+             f"10 日内同向普通异动 {r['ordinary']['recent_up']} 次(上限 {r['ordinary']['limit']}), 基准 {r['index_name']}")
+    if hit:
+        state, level = "hit", "warn"
+        summary = f"按现价已触发严重异常波动({'、'.join(hit)})"
+    else:
+        state, level = "near", "info"
+        summary = f"现价离严重异动红线还差 {room * 100:.1f}%(临界约 {t['cap']}, {t['binding']})"
+    return {"key": f"redline::{code}::{date}::{state}", "detector": "redline", "code": code, "name": name,
+            "level": level, "title": f"{name} 尾盘接近严重异动红线" if state == "near" else f"{name} 尾盘已触严重异动红线",
+            "summary": summary,
+            "body": f"{summary}。{facts}。临界价按基准指数当前涨跌计算, 指数尾盘变动会让它同向移动; 以交易所公告为准。",
+            "evidence": {"today": t, "severe": sv, "recent_up": r["ordinary"]["recent_up"], "as_of": r.get("as_of")}}
+
+
+async def check_redline() -> list[dict]:
+    import services.tdx_client as tdx
+    from services import abnormal_move as am
+    if not tdx.is_enabled():
+        raise Skip("TDX 数据源没启用, 拿不到 K 线", expected=True)
+    held = {c: n for c, n in (await _held_a_shares()).items() if am.board_of(c[-6:])}
+    if not held:
+        raise Skip("没有沪深北 A 股个股持仓", expected=True)
+    date, out, got = today(), [], 0
+    for code, name in held.items():
+        r = await am.get(code, live_day=date)
+        if not r or r.get("as_of") != date:
+            continue
+        got += 1
+        f = redline_finding(code, name, r, date)
+        if f:
+            out.append(f)
+    if not got:
+        raise Skip(f"拿不到今天的 K 线(查了 {len(held)} 只)")
+    note(f"持仓 {got}/{len(held)} 只, 接近或越线 {len(out)} 只")
     return await record(out, date) if out else []
 
 
@@ -908,6 +959,7 @@ SCHEDULE = (
     ("unlock_soon", "临近解禁", 540, 1200, False, check_unlocks),
     ("close_events", "尾盘拉升/收盘封板", 905, 1200, False, check_close_events),
     ("books_drift", "账本与券商核对", 920, 1200, False, check_books_drift),
+    ("redline", "尾盘严重异动红线", 870, 897, False, check_redline),
     ("risk_hits", "排雷命中", 1005, 1200, False, check_risk_hits),
     ("funds", "基金估值偏差/净值跌幅", 540, 1380, True, check_funds),
     ("notice", "公告", 480, 1380, True, check_notices),
@@ -918,7 +970,7 @@ FAST = ("vwap_break",)              # 由 intraday_loop 每分钟跑, watcher_lo
 
 async def watcher_loop():
     """每 10 分钟。A 股交易日: 9:00~20:00 看新买入与临近解禁; 15:05~20:00 看持仓与观察池的尾盘拉升/收盘封板;
-    15:20~20:00 核现金; 16:45~20:00 看持仓与观察池的排雷命中(私仓收盘任务写完当日标记后)。
+    14:30~14:57 看持仓离严重异动红线多远; 15:20~20:00 核现金; 16:45~20:00 看持仓与观察池的排雷命中(私仓收盘任务写完当日标记后)。
     每天 9:00~23:00 看基金估值偏差与净值跌幅(净值傍晚到夜里陆续公布); 每天 8:00~23:00 每 30 分钟扫一次公告。"""
     from services.market_data import _is_a_share_trading_day
     from services import watch_dig, watch_health
