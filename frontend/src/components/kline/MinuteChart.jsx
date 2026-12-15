@@ -350,7 +350,8 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
   // 图下方的买卖点列表(按时间): 编号 + 时刻 约价 + 标题 ｜ 补充; 鼠标停留与图上联动
   const pointMarks = (marks || []).filter(k => k.type === 'point').slice().sort((a, b) => a.time.localeCompare(b.time))
   const chartBox = (
-    <div className="relative w-full" style={{ height: typeof height === 'number' ? height : '100%' }}>
+    <div className="relative w-full" style={typeof height === 'number' ? { height }
+      : pointMarks.length ? { flex: '1 1 0', minHeight: 0 } : { height: '100%' }}>
       <div ref={wrapRef} className="absolute inset-0" />
       {empty && (
         <div className="absolute inset-0 flex items-center justify-center text-text-dim text-[12px]">
@@ -451,10 +452,11 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
   if (!pointMarks.length) return chartBox
   // 列表行顺序按时间; overlay.points 按 marks 原顺序, 用 tag+时刻 对回去
   const ptIndex = (k) => (overlay?.points || []).findIndex(p => p.tag === (k.tag || '') && p.sub.startsWith(k.time))
+  // 外层给的是 100% 高度(浮层里): 上下分栏, 图占剩余高度, 说明列表贴底
   return (
-    <div className="w-full">
+    <div className={typeof height === 'number' ? 'w-full' : 'w-full h-full flex flex-col'}>
       {chartBox}
-      <div className="px-2.5 py-1.5 border-t border-border-subtle grid gap-x-4 gap-y-[3px]" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))' }}>
+      <div className="shrink-0 px-2.5 py-1.5 border-t border-border-subtle grid gap-x-4 gap-y-[3px]" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))' }}>
         {pointMarks.map((k, j) => {
           const i = ptIndex(k), p = overlay?.points?.[i]
           const color = ROLE_COLOR[k.role] || MARK_POINT

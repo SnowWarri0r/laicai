@@ -274,9 +274,12 @@ export function MiniMarkdown({ text, sources }) {
   const out = []
   // 同一只票已有带标注的日K, 普通日K 就是重复图, 不再单独画
   const marked = new Set()
+  // 同一答案里的分时复盘标注按代码收集: 日K上点开那天的分时时一并显示
+  const minuteSrc = new Map()
   for (const m of String(text || '').matchAll(WIDGET_RE)) {
-    const w = m[1] === 'K线' ? parseWidget(m[1], m[2]) : null
-    if (w?.markText) marked.add(w.code)
+    const w = (m[1] === 'K线' || m[1] === '分时') ? parseWidget(m[1], m[2]) : null
+    if (m[1] === 'K线' && w?.markText) marked.add(w.code)
+    if (m[1] === '分时' && w?.marks?.length) minuteSrc.set(w.code, [minuteSrc.get(w.code), m[2]].filter(Boolean).join('\n'))
   }
   let i = 0
   while (i < lines.length) {
@@ -310,6 +313,7 @@ export function MiniMarkdown({ text, sources }) {
       widgets.forEach((m, k) => {
         const spec = parseWidget(m[1], m[2])
         if (spec.kind === 'K线' && !spec.markText && marked.has(spec.code)) return
+        if (spec.kind === 'K线') spec.minuteSrc = minuteSrc.get(spec.code) || ''
         out.push(<AnswerWidget key={`${i}-w${k}-${m[0]}`} spec={spec} />)
       })
       i++

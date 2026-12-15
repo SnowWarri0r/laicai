@@ -32,7 +32,7 @@ export function dayMinuteMarks(marks, bar) {
   return out
 }
 
-export function DayOverlay({ day, code, getBars, onClose, onJumpDay, actions = null, marks = null }) {
+export function DayOverlay({ day, code, getBars, onClose, onJumpDay, actions = null, marks = null, dayMarks = null }) {
   const [ovTab, setOvTab] = useState('分时')        // 浮层页签: 分时 | 龙虎榜
   const [tick, setTick] = useState(false)          // 分时: 逐笔精绘(还原分钟内秒级尖峰)
   const [minData, setMinData] = useState(null)
@@ -40,8 +40,14 @@ export function DayOverlay({ day, code, getBars, onClose, onJumpDay, actions = n
   const [lhb, setLhb] = useState(null)             // 该日席位明细(懒加载)
   const [seatQ, setSeatQ] = useState('')           // 点席位名 → 该席位历史弹窗
   const ovBodyRef = useRef(null)
-  const minMarks = useMemo(() => dayMinuteMarks(marks, (getBars?.() || []).find(b => b.time === day?.date)),
-    [marks, getBars, day?.date])
+  const minMarks = useMemo(() => {
+    const bars = getBars?.() || []
+    const own = dayMinuteMarks(marks, bars.find(b => b.time === day?.date))
+    // 答案里同股的分时复盘点: 写了日期的对日期, 没写日期的就是最近一个交易日
+    const last = bars[bars.length - 1]?.time
+    const set = (dayMarks || []).find(x => x.date ? x.date === day?.date : day?.date === last)
+    return set ? [...own, ...set.marks] : own
+  }, [marks, dayMarks, getBars, day?.date])
 
   // 浮层: 拉该日分钟数据; ESC 关闭; 龙虎榜页签懒加载
   useEffect(() => {

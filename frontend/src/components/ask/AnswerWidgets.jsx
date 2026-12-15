@@ -97,18 +97,21 @@ function MarkLegend({ marks }) {
   )
 }
 
-function KlineWidget({ code, days, markText = '' }) {
+function KlineWidget({ code, days, markText = '', minuteSrc = '' }) {
   const card = useCard(code)
   const actions = useActions(card, code)
   const name = card?.stock_name || code
   const marks = useMemo(() => parseKlineMarks(markText), [markText])
   const title = marks.find(k => k.type === 'title')?.label
   const cost = card?.cost_price || null
+  // 同一答案里该股的分时复盘标注: [{date, marks}], 点开日K对应那天的分时时叠上
+  const dayMarks = useMemo(() => String(minuteSrc || '').split('\n').filter(Boolean)
+    .map(b => parseWidget('分时', b)).map(w => ({ date: w.date, marks: w.marks })), [minuteSrc])
   const draw = useMemo(() => prepareMarks(marks, cost), [marks, cost])
   return (
     <Frame title={`${name}(${code}) ${title || '日K'}`} code={code}>
       <ProKline code={code} days={days} height={draw.length ? 440 : 300} cost={cost}
-        actions={actions} marks={draw.length ? draw : null} />
+        actions={actions} marks={draw.length ? draw : null} dayMarks={dayMarks.length ? dayMarks : null} />
       <MarkLegend marks={draw} />
     </Frame>
   )
@@ -228,7 +231,7 @@ function CompareWidget({ items, days, mode }) {
 }
 
 export function AnswerWidget({ spec }) {
-  if (spec.kind === 'K线') return <KlineWidget code={spec.code} days={spec.days} markText={spec.markText} />
+  if (spec.kind === 'K线') return <KlineWidget code={spec.code} days={spec.days} markText={spec.markText} minuteSrc={spec.minuteSrc} />
   if (spec.kind === '分时') return <MinuteWidget code={spec.code} date={spec.date} marks={spec.marks} />
   return <CompareWidget items={spec.items} days={spec.days} mode={spec.mode} />
 }

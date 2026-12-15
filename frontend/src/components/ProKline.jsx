@@ -272,7 +272,7 @@ class KCandleSeries {
 // cost / actions: 持有该票时画成本线与买卖点(榜单里的票没持仓就都为空, 什么也不画)。
 // ⚠️ 两者走 ref + 独立 effect 重画, **不进主 effect 依赖** —— 否则改一下成本/流水
 // 就把整张 K 线重新拉一次网络(与下面 volMode 同一个坑)。
-export default function ProKline({ code, days = 250, height = 460, fill = false, lhbDate = '', cost = null, actions = null, period = 'day', marks = null }) {
+export default function ProKline({ code, days = 250, height = 460, fill = false, lhbDate = '', cost = null, actions = null, period = 'day', marks = null, dayMarks = null }) {
   const isDay = period === 'day'   // 周/月: 走 TDX kline, 关掉"点蜡烛看分时"和续史加载(那是日K概念)
   const mkt = /^HK\./i.test(String(code || '')) ? 'HK' : /^US\./i.test(String(code || '')) ? 'US' : 'A'
   const volUnit = mkt === 'A' ? '手' : '股'
@@ -759,8 +759,10 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
         paint(bars)
         if (lr) {
           const maxGap = marksRef.current?.length ? 9 : 4
-          const gap = Math.min(Math.max(lr.to - oldLast, 0), maxGap), width = lr.to - lr.from
+          const gap = Math.min(Math.max(lr.to - oldLast, 0), maxGap)
           const to = bars.length - 1 + gap
+          // 原先整段都在视窗里(初始只拉了几十根): 继续只看原来那几根; 否则保持用户拖出来的宽度
+          const width = lr.from <= 0.5 && lr.to >= oldLast ? oldLast + gap : lr.to - lr.from
           ts?.setVisibleLogicalRange({ from: to - width, to })
         }
       }).catch(() => {}).finally(() => { moreBusyRef.current = false })
@@ -902,7 +904,7 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
           onJumpDay: 席位页签里"最近的上榜日"按钮换一天看, 仍由这里持有 intraday。 */}
       {intraday && (
         <DayOverlay
-          day={intraday} code={code} actions={actions} marks={marks}
+          day={intraday} code={code} actions={actions} marks={marks} dayMarks={dayMarks}
           getBars={() => barsRef.current}
           onClose={() => { setIntraday(null); setHint(null) }}
           onJumpDay={setIntraday} />
