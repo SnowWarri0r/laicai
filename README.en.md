@@ -253,7 +253,8 @@ Both are structural descriptions, not forecasts.
 - **Company profile**: sub-industry, business summary and revenue breakdown.
 - **Panic-exit index** (0–100): scored from the day's drop, close position, volume ratio, breakdown or new low, and losing streak, with its percentile over the last 120 days. Hover shows offline statistics over about 2.63 million stock-days (2019–2026): high scores without a limit-down show no clear difference in subsequent moves; after a limit-down, stocks stay weaker on average.
 - **Institutional buying**: net buy, appearance count and change since the last appearance of institutional seats on the dragon-tiger list over 30 days. Only disclosed days are visible, so it is a sample.
-- **Abnormal-move deviation** (A-share stocks): following exchange rules, computes the 3-day cumulative daily deviation and the 10-day and 30-day interval deviations against the board's benchmark composite index (Shanghai main board, Shenzhen main board, ChiNext, STAR, Beijing each have their own), plus the count of same-direction ordinary abnormal moves within 10 days. Shows the remaining room to each severe-move threshold; assuming the index closes flat tomorrow, estimates the highest price that avoids a severe move, flags whether today's limit-up price would cross it, and lists how that ceiling shifts over the next 5 trading days as the windows roll. Also shown in the rankings stock panel.
+- **Abnormal-move deviation** (A-share stocks): following exchange rules, computes the 3-day cumulative daily deviation and the 10-day and 30-day interval deviations against the board's benchmark composite index (Shanghai main board, Shenzhen main board, ChiNext, STAR, Beijing each have their own), plus the count of same-direction ordinary abnormal moves within 10 days. Shows the remaining room to each severe-move threshold; assuming the index closes flat tomorrow, estimates the highest price that avoids a severe move, flags whether today's limit-up price would cross it, and lists how that ceiling shifts over the next 5 trading days as the windows roll. Also shown in the rankings stock panel. With an [extension data source](#extension-data-sources-provider), also shows exchange key-monitoring status (dates, trading days left, change since monitoring began).
+- **Top-bottom line** (A-share stocks): where the price sits within the last 75 bars' high-low range on daily, 60-minute and 30-minute bars, smoothed and inverted to 0–100; ≥ 80 reads low, ≤ 20 reads high. 60- and 30-minute readings combine (low only if both are low, high if either is high), with the Shanghai Composite on the same basis. Describes position only; shown in the K-line modal and the rankings panel.
 - **Entry mirror**: for the stock's current state (today's change, position in today's range, position in its 120-day range, prior 20-day change, price versus your own position cost), how many times you bought in the same state before and what happened in the following 20 days. Uses the same grouping as [entry review](#entry-review).
 
 Intraday, weekly / monthly K-lines, the order book and tick trades require the [TDX data source](#tdx-data-source); without it the detail page offers daily K-lines only.
@@ -412,6 +413,9 @@ The watcher is the proactive layer: detectors run in the background, findings ar
 | New buys | New A-share buys in the trade log, with outcomes of your past buys in the same state; same-day fills merged | Trading days |
 | Late rally / limit close | Last-30-minute gain above a threshold, or closing at limit-up (one-price limits distinguished) | After close |
 | VWAP break | A holding rallies above intraday VWAP, then breaks below and stays there | Every minute 10:00–15:00 |
+| Severe-move red line | Using the index's actual move today, a holding has triggered a severe abnormal move or is within 3% of the threshold | 14:30–14:57 |
+| Broad ETF volume burst | Combined 5-minute turnover of several large CSI 300 / CSI 500 / CSI 1000 ETFs reaches 8× the same slot's 10-day average (calibrated on tick data since 2018; about once a month since 2024); states the fact only | Every minute 9:40–14:57 |
+| Exchange key monitoring | A holding or watchlist stock is on the exchange's key-monitoring list, with dates and the change since monitoring began; another note near expiry (needs an [extension data source](#extension-data-sources-provider)) | Trading days |
 | Lock-up expiry | Expiry within 5 trading days covering ≥ 5% of free float | Trading days |
 | Fund estimate miss | Published NAV deviates from the regression estimate by more than 3× the fund's historical error | Daily 9:00–23:00 |
 | Fund drawdown | Daily or 5-day decline in the fund's worst 1% / 2% over two years | Daily 9:00–23:00 |
@@ -543,7 +547,7 @@ Entries in either directory may carry `evidence`, recording the facts behind the
 
 <h3 id="extension-data-sources-provider">Extension data sources (provider)</h3>
 
-All built-in data sources are public endpoints that need no account. Four kinds of data are only available from commercial terminals and require your own credentials:
+All built-in data sources are public endpoints that need no account. Several kinds of data are only available from commercial terminals and require your own credentials:
 
 | Data | What public sources cover |
 |---|---|
@@ -551,6 +555,7 @@ All built-in data sources are public endpoints that need no account. Four kinds 
 | Sector-level call-auction events | Order-book events cover stock-level auction events only |
 | Quarterly institutional sector changes | Institutional dragon-tiger seats reflect short-term trading only |
 | Limit-up history beyond three weeks | Eastmoney's limit-up pool covers about three weeks |
+| Exchange key-monitoring list | Exchanges disclose it piecemeal in stock announcements, with no consolidated list |
 
 This repository defines the protocol only (`services/providers/base.py`) and ships no implementation. A package implementing it must be explicitly selected in settings after installation:
 
@@ -640,6 +645,9 @@ licai/
 │   ├── entry_review        # entry review
 │   ├── period_review       # period review and trading behavior
 │   ├── abnormal_move       # abnormal-move deviation
+│   ├── topbottom           # top-bottom line position
+│   ├── etf_burst           # broad ETF intraday volume burst
+│   ├── key_monitor         # exchange key-monitoring list
 │   ├── rule_library        # trading rule library (incl. my rules, external research)
 │   ├── panic_index         # panic-exit index
 │   ├── exright             # ex-rights restoration

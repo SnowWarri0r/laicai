@@ -613,3 +613,14 @@ def test_etf_burst_finding_text_and_key():
     assert f["key"] == "etf_burst::2026-12-15::10:00" and f["code"] == "" and f["level"] == "info"
     assert "10:00~10:10" in f["title"] and "9.3 倍" in f["summary"] and "32.0 亿" in f["summary"]
     assert f["body"].index("沪深300ETF华泰柏瑞") < f["body"].index("中证500ETF南方")
+
+
+def test_key_monitor_findings_enter_and_ending():
+    from services import watcher as w
+    item = {"code": "688489", "name": "甲", "start": "2026-12-07", "end": "2026-12-18", "days_left": 3,
+            "base_close": 50.0, "state": "current", "change": -0.1}
+    fs = w.key_monitor_findings("688489", "甲", item, "2026-12-15")
+    assert [f["key"] for f in fs] == ["key_monitor::688489::2026-12-07"] and "-10.0%" in fs[0]["summary"]
+    fs = w.key_monitor_findings("688489", "甲", {**item, "days_left": 1}, "2026-12-17")
+    assert fs[1]["key"] == "key_monitor::688489::2026-12-18::ending" and "下一个交易日" in fs[1]["title"]
+    assert w.key_monitor_findings("688489", "甲", {**item, "state": "recent"}, "2026-12-15") == []

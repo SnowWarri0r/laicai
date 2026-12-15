@@ -29,10 +29,11 @@ CAP_HOT_THEMES = "hot_themes"                # 月度热门题材榜
 CAP_INST_POSITION = "inst_position"          # 机构增仓/减仓榜(季报口径)
 CAP_LIMIT_UP_HISTORY = "limit_up_history"    # 涨停档案历史回填(东财只有滚动 3 周)
 CAP_LIMIT_UP_THEMES = "limit_up_themes"      # 涨停个股的题材标签(东财只给行业)
+CAP_KEY_MONITORS = "key_monitors"            # 交易所重点监控名单(在监控中 + 近期结束)
 
 ALL_CAPABILITIES = frozenset({
     CAP_SENTIMENT, CAP_STOCK_LHB, CAP_PLATE_BIDDING, CAP_HOT_THEMES,
-    CAP_INST_POSITION, CAP_LIMIT_UP_HISTORY, CAP_LIMIT_UP_THEMES,
+    CAP_INST_POSITION, CAP_LIMIT_UP_HISTORY, CAP_LIMIT_UP_THEMES, CAP_KEY_MONITORS,
 })
 
 
@@ -122,6 +123,11 @@ class MarketProvider:
     async def limit_up_themes(self, day: str) -> dict:
         """{6位代码: 题材标签}。只补 theme 一列, 不碰其它字段。"""
         self._nope(CAP_LIMIT_UP_THEMES)
+
+    async def key_monitors(self) -> dict:
+        """{"current": [...], "recent": [...]}; 每项 {code, name, start, end, days_left, base_close}。
+        current = 正在重点监控期内(end 当天仍在期内), recent = 近期已结束; base_close = 监控开始前一交易日收盘。"""
+        self._nope(CAP_KEY_MONITORS)
 
 
 class NullProvider(MarketProvider):

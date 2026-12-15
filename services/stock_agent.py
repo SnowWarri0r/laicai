@@ -1524,9 +1524,13 @@ async def _tool_abnormal_move(code: str = "") -> dict:
     bare = "".join(ch for ch in (code or "") if ch.isdigit())[-6:]
     if not _am.board_of(bare):
         return {"error": "只支持沪深北 A 股个股(6 位代码)"}
+    from services import key_monitor as _km
     r = await _am.get(bare)
     if not r:
         return {"error": "TDX 数据源未启用或该股日线不足 31 个交易日"}
+    km = await _km.lookup(bare)
+    if km:
+        r = {**r, "重点监控": km}
     return {"code": bare, **r, "说明": "偏离值为客观测算, 次日上沿假设基准指数收平; 是否以及如何交易由用户自己决定"}
 
 
@@ -3595,7 +3599,7 @@ _TOOLS = [
      "input_schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}},
     {"name": "get_topbottom", "description": "顶底线位置(需 TDX): 价格在近 75 根 K 线高低区间里的位置平滑后取反, 0~100, 越高越超卖。给出日线/60 分/30 分三个周期的数值与 高位(≤20)/中位/低位(≥80), 以及 60 分与 30 分合判(两级都低位才算低位, 任一高位即高位), 并附上证指数的同口径。传 6 位个股代码, 或 sh000001 这类指数代码。回答'现在位置高不高/是不是超买超卖/大盘在什么位置'时用。",
      "input_schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}},
-    {"name": "get_abnormal_move", "description": "交易所异常波动偏离值(仅沪深北 A 股, 需 TDX): 个股相对对应基准综指(沪主板上证A指/深主板深证综指/创业板综/科创综指/北证50)的 3 日累计偏离与普通异动阈值、近 10 日同向普通异动次数与上限、10 日/30 日区间偏离与严重异动红线(+100%/+200%)、按指数收平估算的次日不触发严重异动的价格上沿及其约束来源、次日涨停价是否越线、往后 5 个交易日 10 日上沿随窗口滚动的变化(腾窗)。回答'还能不能涨停/会不会停牌核查/离异动还有多少空间/什么时候腾出空间'时用。",
+    {"name": "get_abnormal_move", "description": "交易所异常波动偏离值(仅沪深北 A 股, 需 TDX): 个股相对对应基准综指(沪主板上证A指/深主板深证综指/创业板综/科创综指/北证50)的 3 日累计偏离与普通异动阈值、近 10 日同向普通异动次数与上限、10 日/30 日区间偏离与严重异动红线(+100%/+200%)、按指数收平估算的次日不触发严重异动的价格上沿及其约束来源、次日涨停价是否越线、往后 5 个交易日 10 日上沿随窗口滚动的变化(腾窗); 接了扩展数据源时附「重点监控」: 是否在交易所重点监控期内或近期刚结束、起止日、剩余交易日、监控期以来涨跌。回答'还能不能涨停/会不会停牌核查/离异动还有多少空间/什么时候腾出空间'时用。",
      "input_schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}},
     {"name": "get_lhb", "description": "龙虎榜: code+date→该股该上榜日的席位明细(买卖前五营业部名称+金额+席位画像: 机构/北向/常见量化通道, 回答'那天谁在买谁在砸/是量化砸的吗'); 仅 code→该股近期是否上榜及净买额/上榜原因; 都不传→最近交易日资金净买额榜(资金主线)。仅 A 股。",
      "input_schema": {"type": "object", "properties": {"code": {"type": "string", "description": "可选; 留空看全市场榜"}, "date": {"type": "string", "description": "可选 YYYY-MM-DD, 与code一起给=查该日席位明细"}}}},

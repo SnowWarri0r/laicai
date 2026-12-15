@@ -30,6 +30,9 @@ key 是去重键(检测器 + 标的 + 状态), 同一 key 只记一次; 状态�
                (按基准指数当天实际涨跌算, 见 services.abnormal_move); 状态变了(接近 → 越线)换 key 再记一条。
   vwap_break   A 股持仓盘中冲到分时均价线上方 ≥ min_peak 之后跌破(低于均价 margin、持续 hold_min 分钟, after 之后才算)。
                每只每天一次, 10:00~15:00 每分钟看一次(intraday_loop)。参数与历史同类文案由插件 watch_events.vwap_break 给。
+  key_monitor  A 股持仓与观察池在交易所重点监控名单里(扩展数据源 key_monitors 能力, 没接就跳过): 每个监控期记一条,
+               剩 ≤ KM_ENDING_DAYS 个交易日再记一条到期。
+  etf_burst    几只宽基 ETF 的 5 分钟成交额合计达到前 10 日同时段均值 RATIO 倍(services.etf_burst), 9:40~14:57 每分钟看。
 新记下的发现交给 watch_dig 判断要不要派子 agent 查原因, 查到补充挂在那条发现下(dig_status / dig_result)。
 每次运行由 watch_health 记一笔; 检测器跳过时 raise Skip(原因), 页面与 agent 据此区分「没事」「跳过」「出错」。
 """
@@ -937,6 +940,54 @@ async def check_vwap_breaks() -> list[dict]:
     return await record(out, date) if out else []
 
 
+# ---------------- 重点监控 ----------------
+KM_ENDING_DAYS = 1
+
+
+def key_monitor_findings(code: str, name: str, item: dict, date: str) -> list[dict]:
+    """key_monitor.find 的一项(监控中) → 进入监控一条 + 临近到期一条(剩 ≤ KM_ENDING_DAYS 个交易日)。"""
+    if not item or item.get("state") != "current":
+        return []
+    span = f"{item['start']} ~ {item['end']}"
+    chg = f", 监控期以来 {item['change'] * 100:+.1f}%(较开始前收盘 {item['base_close']})" if item.get("change") is not None else ""
+    ev = {k: item.get(k) for k in ("start", "end", "days_left", "base_close", "change")}
+    left = item.get("days_left")
+    out = [{"key": f"key_monitor::{code}::{item['start']}", "detector": "key_monitor", "code": code, "name": name,
+            "level": "warn", "title": f"{name} 在交易所重点监控期内(至 {item['end'][5:]})",
+            "summary": f"重点监控 {span}" + (f", 还剩 {left} 个交易日" if left is not None else "") + chg,
+            "body": f"交易所重点监控 {span}{chg}。监控期内交易所关注该股的异常交易, 止日收盘后解除; 以交易所公告为准。",
+            "evidence": ev}]
+    if left is not None and left <= KM_ENDING_DAYS:
+        when = "今天" if left == 0 else "下一个交易日"
+        out.append({"key": f"key_monitor::{code}::{item['end']}::ending", "detector": "key_monitor", "code": code, "name": name,
+                    "level": "info", "title": f"{name} 重点监控{when}到期",
+                    "summary": f"重点监控 {span}, {when}({item['end']})收盘后解除" + chg,
+                    "body": f"重点监控 {span}, {when}收盘后解除{chg}。", "evidence": ev})
+    return out
+
+
+async def check_key_monitors() -> list[dict]:
+    from services import key_monitor as km
+    from services.providers import gateway
+    if "key_monitors" not in await gateway.capabilities():
+        raise Skip("没接提供重点监控名单的扩展数据源", expected=True)
+    held = await _held_a_shares()
+    watched = await _watched_a_shares(held)
+    if not held and not watched:
+        raise Skip("没有 A 股持仓, 观察池也没有 A 股", expected=True)
+    data = await km.fetch(force=True)
+    if data is None:
+        raise Skip("重点监控名单没取到")
+    date, out = today(), []
+    for group, wrap in ((held, list), (watched, as_watchlist)):
+        for code, name in group.items():
+            item = km.find(data, code)
+            if item and item["state"] == "current":
+                out += wrap(key_monitor_findings(code, name, await km.lookup(code), date))
+    note(f"名单 {len(data.get('current') or [])} 只监控中, 持仓与观察池命中 {len({f['code'] for f in out})} 只")
+    return await record(out, date) if out else []
+
+
 # ---------------- 宽基 ETF 盘中爆量 ----------------
 def etf_burst_finding(ep: dict, date: str) -> dict:
     """etf_burst.episodes 的一段 → 发现(市场层面, 不挂个股)。"""
@@ -995,6 +1046,7 @@ SCHEDULE = (
     ("close_events", "尾盘拉升/收盘封板", 905, 1200, False, check_close_events),
     ("books_drift", "账本与券商核对", 920, 1200, False, check_books_drift),
     ("redline", "尾盘严重异动红线", 870, 897, False, check_redline),
+    ("key_monitor", "重点监控名单", 540, 1200, False, check_key_monitors),
     ("risk_hits", "排雷命中", 1005, 1200, False, check_risk_hits),
     ("funds", "基金估值偏差/净值跌幅", 540, 1380, True, check_funds),
     ("notice", "公告", 480, 1380, True, check_notices),
@@ -1006,7 +1058,7 @@ FAST = ("vwap_break", "etf_burst")              # 由 intraday_loop 每分钟跑
 
 async def watcher_loop():
     """每 10 分钟。A 股交易日: 9:00~20:00 看新买入与临近解禁; 15:05~20:00 看持仓与观察池的尾盘拉升/收盘封板;
-    14:30~14:57 看持仓离严重异动红线多远; 15:20~20:00 核现金; 16:45~20:00 看持仓与观察池的排雷命中(私仓收盘任务写完当日标记后)。
+    14:30~14:57 看持仓离严重异动红线多远; 9:00~20:00 看持仓与观察池在不在重点监控名单; 15:20~20:00 核现金; 16:45~20:00 看持仓与观察池的排雷命中(私仓收盘任务写完当日标记后)。
     每天 9:00~23:00 看基金估值偏差与净值跌幅(净值傍晚到夜里陆续公布); 每天 8:00~23:00 每 30 分钟扫一次公告。"""
     from services.market_data import _is_a_share_trading_day
     from services import watch_dig, watch_health

@@ -241,7 +241,7 @@ export function AbnormalMovePanel({ code }) {
     return () => { alive = false }
   }, [code])
   if (!d) return null
-  const o = d.ordinary, s = d.severe, n = d.next_day
+  const o = d.ordinary, s = d.severe, n = d.next_day, km = d.key_monitor
   const near = space => space != null && space < 0.1
   const Item = ({ label, val, limit, hot, title }) => (
     <span title={title}>{label} <span className={`font-mono ${hot ? 'text-warn' : 'text-text'}`}>{val}</span>
@@ -264,6 +264,17 @@ export function AbnormalMovePanel({ code }) {
         <span>涨停 <span className="font-mono text-text">{n.limit_up}</span>
           {n.limit_up_crosses ? <span className="text-warn"> 越线</span> : <span className="text-text-muted"> 未越线</span>}</span>
       </div>
+      {km && (
+        <div className="flex flex-wrap gap-x-3 items-baseline" title="交易所重点监控名单: 期内交易所会关注这只票的异常交易, 止日收盘后解除">
+          {km.state === 'current'
+            ? <span className="text-warn">重点监控中</span>
+            : <span className="text-text-muted">重点监控已结束</span>}
+          <span className="font-mono">{km.start?.slice(5)} ~ {km.end?.slice(5)}</span>
+          {km.state === 'current' && km.days_left != null && <span>剩 <span className="font-mono text-text">{km.days_left}</span> 个交易日</span>}
+          {km.change != null && <span>监控期以来 <span className="font-mono text-text">{km.change >= 0 ? '+' : ''}{pct1(km.change)}</span>
+            <span className="text-text-muted"> (较开始前收盘 {km.base_close})</span></span>}
+        </div>
+      )}
       {d.window_ahead?.length > 0 && (
         <div className="flex flex-wrap gap-x-3 text-text-muted" title="价格与指数都不动时, 早期涨幅滑出 10 日窗口后的 10 日上沿">
           <span>腾窗(价、指数不动)</span>

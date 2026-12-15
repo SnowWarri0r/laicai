@@ -340,8 +340,11 @@ async def tdx_abnormal_move(stock_code: str):
     """异常波动偏离值: 3/10/30 日偏离、同向异动次数、次日上沿与腾窗。非沪深北个股或数据不足时 data=None。"""
     import services.tdx_client as _tdx
     from services import abnormal_move as _am
+    from services import key_monitor as _km
     bare = _tdx_bare(stock_code)
     data = await _am.get(bare) if bare else None
+    if data:
+        data = {**data, "key_monitor": await _km.lookup(bare)}
     return {"enabled": _tdx.is_enabled(), "data": data}
 
 
@@ -473,6 +476,13 @@ async def provider_hot_themes_api():
     """本月热门题材榜: 本月资金最热题材, 按热度降序。"""
     from services.providers import gateway
     return await gateway.call("hot_themes")
+
+
+@router.get("/provider/key-monitors")
+async def provider_key_monitors_api():
+    """交易所重点监控名单: current 监控中 / recent 近期结束。没接扩展数据源时 available=False。"""
+    from services.providers import gateway
+    return await gateway.call("key_monitors")
 
 
 @router.get("/provider/inst-position")

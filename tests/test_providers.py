@@ -41,7 +41,7 @@ def test_null_provider_refuses_every_capability():
     p = NullProvider()
     calls = {"sentiment": (), "stock_lhb": ("600000",), "plate_bidding": (),
              "hot_themes": (), "inst_position": (), "limit_up_history": ("2026-09-04",),
-             "limit_up_themes": ("2026-09-04",)}
+             "limit_up_themes": ("2026-09-04",), "key_monitors": ()}
     assert set(calls) == base.ALL_CAPABILITIES
     for name, args in calls.items():
         with pytest.raises(CapabilityUnavailable):
