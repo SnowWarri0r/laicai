@@ -464,7 +464,22 @@ python scripts/seed_demo.py --peek      # 只生成 portfolio.demo.db, 不改动
 | Anthropic API key | `export ANTHROPIC_API_KEY=sk-ant-...` |
 | 兼容端点 / 中转站 | `LLM_API_FORMAT`（`anthropic` / `openai-responses` / `openai-chat`）、`LLM_BASE_URL`、`LLM_API_KEY`，以及按需设置 `LLM_API_KEY_HEADER`、`LLM_API_KEY_PREFIX`、`LLM_MODEL_MAP` |
 
-请求地址为 Base URL 加上协议路径（`/v1/messages`、`/v1/responses`、`/v1/chat/completions`），Base URL 已以 `/v1` 结尾时不重复拼接。OpenAI 两种协议默认以 `Authorization: Bearer` 鉴权，`LLM_API_KEY` 未设置时读取 `OPENAI_API_KEY`。所有 AI 功能只按三档取模型：`smart`（问问市场、情绪 / 板块 / 持仓解读）、`balanced`（新闻、早报、基本面、多视角等批量分析）、`fast`（盯盘员深挖筛选），`LLM_MODEL_MAP` 或设置页把这三档映射到实际模型，设置页可按当前接口识别可用模型（`/v1/models`，Codex 读本机模型缓存）。未填的档：Anthropic 与本机 Claude Code 使用默认（Opus 5.5 / Sonnet 5.5 / Sonnet 5.5）；其余接口按地址认出厂商（OpenAI、DeepSeek、通义千问、智谱、Kimi、Gemini、xAI、OpenRouter），从识别到的模型里按档挑同系列最新款（如 OpenAI 的 astra / sol / luna、DeepSeek 的 pro / flash），中转站跟着已填那档的系列挑；识别不到时用厂商预设名或沿用已填的档，仍无法确定时提示手动填写。识别结果保存时刷新并持久化。联网搜索（web_search）是 Anthropic 服务端工具，仅在 Anthropic 官方端点与本机 Claude Code 下启用；提示缓存与自适应思考同样只对官方端点开启。
+请求地址为 Base URL 加上协议路径（`/v1/messages`、`/v1/responses`、`/v1/chat/completions`），Base URL 已以 `/v1` 结尾时不重复拼接。OpenAI 两种协议默认以 `Authorization: Bearer` 鉴权，`LLM_API_KEY` 未设置时读取 `OPENAI_API_KEY`。联网搜索（web_search）是 Anthropic 服务端工具，仅在 Anthropic 官方端点与本机 Claude Code 下启用；提示缓存与自适应思考同样只对官方端点开启。
+
+**模型档位**：所有 AI 功能只按三档取模型，实际模型由 `LLM_MODEL_MAP` 或设置页决定。
+
+| 档位 | 用于 |
+|---|---|
+| `smart` | 问问市场、情绪 / 板块 / 持仓解读 |
+| `balanced` | 新闻、早报、基本面、多视角等批量分析 |
+| `fast` | 盯盘员深挖筛选 |
+
+没填的档按以下顺序补齐，设置页每档显示实际模型与来源：
+
+1. 自动识别：保存配置时按当前接口拉取可用模型（`/v1/models`，Codex 读本机模型缓存），结果持久化。接口地址能认出厂商的（OpenAI、DeepSeek、通义千问、智谱、Kimi、Gemini、xAI、OpenRouter），每档挑该厂商同系列最新款，例如 OpenAI 的 astra / sol / luna、DeepSeek 的 pro / flash、通义千问的 max / plus / flash；中转站跟着已填那档的系列挑。
+2. Anthropic 与本机 Claude Code 使用默认：Opus 5.5 / Sonnet 5.5 / Sonnet 5.5。
+3. 拿不到模型列表时，OpenAI、DeepSeek、通义千问用内置预设名（设置页标明可能过期），其余沿用已填的档。
+4. 仍无法确定时，保存给出提示，调用时报配置错误。
 
 以上各项也可在设置页的「LLM 配置」中填写，优先级为环境变量 > 设置页 > 默认值。问答 agent 启用了提示缓存；服务端过载（429 / 529）时按指数退避重试，超时不重试。
 
@@ -481,7 +496,7 @@ python scripts/seed_demo.py --peek      # 只生成 portfolio.demo.db, 不改动
 
 - 请求发往 ChatGPT 后端的 `/codex/responses`，只流式、不留存。顶层 instructions 使用 Codex 自己的系统提示（取自 `~/.codex/models_cache.json`），调用方的系统提示作为第一条 developer 消息。请求头带 Codex CLI 的 originator 与 User-Agent，会话缓存按 `session-id` 头归并。
 - 访问令牌快过期时用刷新令牌换新，并写回 `~/.codex/auth.json` 供 Codex 继续使用。写回前持文件锁，并确认文件里仍是刷新前那份登录。
-- 代码中指定的 Claude 模型名不在 Codex 模型列表里时，改用 Codex 配置的默认模型，也可用 `LLM_MODEL_MAP` 指定。不支持联网搜索。
+- 三档按本机模型缓存挑 astra / sol / luna，缺哪档就用 Codex 配置的默认模型，也可用 `LLM_MODEL_MAP` 指定。不支持联网搜索。
 
 <h3 id="网络代理">网络代理</h3>
 
@@ -679,6 +694,7 @@ licai/
 │   ├── external_assets     # 基金、港美股、数字资产、期货报价
 │   ├── llm_client          # 大模型客户端(多端点)
 │   ├── llm_codex           # 经本机 Codex 的 ChatGPT 登录调用
+│   ├── llm_models          # 按厂商识别模型并给三档默认
 │   ├── cc_bridge/          # 经本机交互式 Claude Code 调用(伪终端 + MCP 工具转交)
 │   ├── proxy_config        # 网络代理
 │   ├── origin_guard        # 来源与 Host 校验

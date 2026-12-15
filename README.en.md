@@ -465,7 +465,22 @@ The morning briefing, Q&A agent, AI commentary and AI review need an LLM. The cl
 | Anthropic API key | `export ANTHROPIC_API_KEY=sk-ant-...` |
 | Compatible endpoint / relay | `LLM_API_FORMAT` (`anthropic` / `openai-responses` / `openai-chat`), `LLM_BASE_URL`, `LLM_API_KEY`, and as needed `LLM_API_KEY_HEADER`, `LLM_API_KEY_PREFIX`, `LLM_MODEL_MAP` |
 
-The request URL is the base URL plus the protocol path (`/v1/messages`, `/v1/responses`, `/v1/chat/completions`); a base URL that already ends in `/v1` is not doubled. Both OpenAI protocols authenticate with `Authorization: Bearer` by default and fall back to `OPENAI_API_KEY` when `LLM_API_KEY` is unset. Every AI feature picks its model by tier only: `smart` (Ask the Market, sentiment / sector / portfolio readings), `balanced` (news, morning brief, fundamentals, multi-lens and other batch analysis), `fast` (watcher dig triage). `LLM_MODEL_MAP` or the settings page maps these tiers to actual models, and the settings page can list the models the current endpoint offers (`/v1/models`; Codex reads its local model cache). Unset tiers: Anthropic and local Claude Code use the defaults (Opus 5.5 / Sonnet 5.5 / Sonnet 5.5). Other endpoints are matched to a provider by URL (OpenAI, DeepSeek, Qwen, Zhipu, Kimi, Gemini, xAI, OpenRouter) and each tier gets the newest model of the matching line from the detected list (e.g. OpenAI astra / sol / luna, DeepSeek pro / flash); relays follow the family of whichever tier you filled. Without a detected list, a provider preset or another filled tier is used, and you are asked to fill one in if nothing fits. Detection refreshes on save and persists. Web search is an Anthropic server tool and is only enabled on the official Anthropic endpoint and through local Claude Code; prompt caching and adaptive thinking are likewise official-endpoint only.
+The request URL is the base URL plus the protocol path (`/v1/messages`, `/v1/responses`, `/v1/chat/completions`); a base URL that already ends in `/v1` is not doubled. Both OpenAI protocols authenticate with `Authorization: Bearer` by default and fall back to `OPENAI_API_KEY` when `LLM_API_KEY` is unset. Web search is an Anthropic server tool and is only enabled on the official Anthropic endpoint and through local Claude Code; prompt caching and adaptive thinking are likewise official-endpoint only.
+
+**Model tiers**: every AI feature picks its model by tier only; `LLM_MODEL_MAP` or the settings page decides the actual model.
+
+| Tier | Used for |
+|---|---|
+| `smart` | Ask the Market, sentiment / sector / portfolio readings |
+| `balanced` | news, morning brief, fundamentals, multi-lens and other batch analysis |
+| `fast` | watcher dig triage |
+
+Unset tiers are filled in this order, and the settings page shows each tier's actual model and where it came from:
+
+1. Detection: on save, the models the current endpoint offers are listed (`/v1/models`; Codex reads its local model cache) and the result is persisted. When the base URL identifies a provider (OpenAI, DeepSeek, Qwen, Zhipu, Kimi, Gemini, xAI, OpenRouter), each tier gets the newest model of that provider's matching line, e.g. OpenAI astra / sol / luna, DeepSeek pro / flash, Qwen max / plus / flash; relays follow the family of whichever tier you filled.
+2. Anthropic and local Claude Code use the defaults: Opus 5.5 / Sonnet 5.5 / Sonnet 5.5.
+3. Without a model list, OpenAI, DeepSeek and Qwen fall back to built-in preset names (marked as possibly stale on the settings page); other endpoints reuse a filled tier.
+4. If nothing fits, saving shows a warning and calls fail with a configuration error.
 
 These can also be set under "LLM 配置" in settings; precedence is environment variable > settings page > default. The agent uses prompt caching; server overload (429 / 529) is retried with exponential backoff, timeouts are not retried.
 
@@ -482,7 +497,7 @@ These can also be set under "LLM 配置" in settings; precedence is environment 
 
 - Requests go to the ChatGPT backend's `/codex/responses`, streamed and not stored. Top-level instructions are Codex's own system prompt (from `~/.codex/models_cache.json`), with the caller's system prompt as the first developer message. Headers carry Codex CLI's originator and User-Agent, and prompt caching is grouped by the `session-id` header.
 - An access token about to expire is refreshed with the refresh token, and the new tokens are written back to `~/.codex/auth.json` for Codex to keep using. The write holds a file lock and first checks the file still holds the sign-in the refresh started from.
-- A Claude model name used in code that Codex does not list is replaced with Codex's configured default model, or with whatever `LLM_MODEL_MAP` names. Web search is not available.
+- The three tiers pick astra / sol / luna from the local model cache; a missing tier uses Codex's configured default model, or whatever `LLM_MODEL_MAP` names. Web search is not available.
 
 <h3 id="network-proxy">Network proxy</h3>
 
@@ -658,6 +673,7 @@ licai/
 │   ├── external_assets     # funds, HK/US stocks, digital assets, futures quotes
 │   ├── llm_client          # LLM client (multiple endpoints)
 │   ├── llm_codex           # calls through the local Codex's ChatGPT sign-in
+│   ├── llm_models          # provider detection and per-tier defaults
 │   ├── cc_bridge/          # calls through the local interactive Claude Code (pty + MCP tool handoff)
 │   ├── proxy_config        # network proxy
 │   ├── origin_guard        # origin and Host validation
