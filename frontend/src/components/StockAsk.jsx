@@ -98,7 +98,7 @@ export default function StockAsk({ page = false }) {
 
   const loadSessions = () => fetchJSON('/api/ask/sessions').then(d => setSessions(d.sessions || [])).catch(() => {})
 
-  const openHist = () => { loadSessions(); setShowHist(true) }
+  const toggleHist = () => { if (showHist) { setShowHist(false); return } loadSessions(); setShowHist(true) }
 
   // 开新对话只是"我不看这条了": 在跑的那一轮不杀, 它会自己跑完落库, 之后在历史里能翻到。
   // 真要停用输入框旁边那个「停」。
@@ -314,8 +314,8 @@ export default function StockAsk({ page = false }) {
             className="text-[10.5px] px-2 py-1 rounded-md border border-border text-text-dim hover:text-text hover:border-accent/40">
             新对话
           </button>
-          <button onClick={openHist} title="历史会话"
-            className="text-[10.5px] px-2 py-1 rounded-md border border-border text-text-dim hover:text-text hover:border-accent/40">
+          <button onClick={toggleHist} title={showHist ? '收起历史会话' : '历史会话'}
+            className={`text-[10.5px] px-2 py-1 rounded-md border ${showHist ? 'border-accent/50 text-accent bg-accent/10' : 'border-border text-text-dim hover:text-text hover:border-accent/40'}`}>
             历史
           </button>
         </div>
