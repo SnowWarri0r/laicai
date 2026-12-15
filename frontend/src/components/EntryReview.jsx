@@ -58,6 +58,8 @@ function Entries({ rows }) {
             <th className="text-left font-normal">标的</th>
             <th className="font-normal">买入价</th>
             <th className="font-normal">较前收</th>
+            <th className="font-normal" title="买入价在当天最低到最高区间的位置">当日位置</th>
+            <th className="font-normal" title="买入价相对此前持仓的移动平均成本">较持仓成本</th>
             <th className="font-normal">120日位置</th>
             <th className="font-normal">前20日</th>
             <th className="text-left font-normal pl-3">买入前一日</th>
@@ -72,6 +74,8 @@ function Entries({ rows }) {
               <td className="text-left text-text">{e.name}{e.kind === 'etf' && <span className="text-[9px] text-text-muted ml-1">ETF</span>}</td>
               <td className="font-mono text-text-dim" title={e.approx ? '成交价与前复权K线对不上, 20日结果改用当天收盘计' : ''}>{e.price}{e.approx && '*'}</td>
               <td className={`font-mono ${pctCls(e.chg_at_buy_pct)}`}>{pct(e.chg_at_buy_pct)}</td>
+              <td className="font-mono text-text-dim">{e.pos_day == null ? '--' : `${Math.round(e.pos_day * 100)}%`}</td>
+              <td className={`font-mono ${e.vs_cost_pct == null ? 'text-text-muted' : pctCls(e.vs_cost_pct)}`}>{e.hold_state === '新建仓' ? '新建仓' : pct(e.vs_cost_pct)}</td>
               <td className="font-mono text-text-dim">{e.pos120 == null ? '--' : `${Math.round(e.pos120 * 100)}%`}</td>
               <td className={`font-mono ${pctCls(e.ret20_before_pct)}`}>{pct(e.ret20_before_pct)}</td>
               <td className="text-left pl-3 text-text-dim">

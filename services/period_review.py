@@ -199,9 +199,70 @@ def summarize(period: str, trades: list[dict], snapshots: list[dict], entries: l
         "holding": {"n_sells": len(sells), "groups": groups,
                     "median_days": _r(statistics.median(days_all), 1) if days_all else None},
         "entries": entry,
+        "behavior": behavior(period, trades, es),
         "note": "范围: 个股(A 股/港股/美股)与场内 ETF, 场外基金不计。金额折人民币。同一标的同一天同方向的多笔成交算一次决策。"
                 "已实现毛利按先进先出配对, 不扣费、不含分红; 费用单列。持有天数为自然日, 按成本加权。"
                 "买点一栏只含 A 股个股与场内 ETF。纯回顾已发生的交易, 不构成买卖建议。",
+    }
+
+
+def _entry_stats(rows: list[dict], base_n: int) -> dict:
+    done = [e["r20_pct"] for e in rows if e.get("r20_pct") is not None]
+    d5 = [e["r5_pct"] for e in rows if e.get("r5_pct") is not None]
+    return {"n": len(rows), "share": _r(len(rows) / base_n, 3) if base_n else None, "n_done": len(done),
+            "mean5_pct": _r(statistics.mean(d5)) if d5 else None,
+            "mean20_pct": _r(statistics.mean(done)) if done else None,
+            "win20": _r(sum(1 for x in done if x > 0) / len(done), 3) if done else None}
+
+
+def behavior(period: str, trades: list[dict], entries: list[dict]) -> dict:
+    """成交行为: 同日既买又卖、清仓后又买回、买在当日高位、低于持仓成本时加仓。只计数与回看结果, 不评价对错。
+
+    entries: 期间内的买点回看记录(带 pos_day / hold_state / r5_pct / r20_pct)。"""
+    in_p = [t for t in trades if t["side"] in ("B", "S") and in_period(t["date"], period)]
+    sides: dict = {}
+    for t in in_p:
+        sides.setdefault((t["code"], t["date"]), set()).add(t["side"])
+    same_day = sorted([{"code": c, "name": next((t.get("name") or c for t in in_p if t["code"] == c), c), "date": d}
+                       for (c, d), ss in sides.items() if ss == {"B", "S"}], key=lambda x: x["date"], reverse=True)
+
+    # 清仓后又买回: 按标的重放股数, 归零之后的下一次买入记一次(买回日落在期间内才算)
+    by_code: dict = {}
+    for t in trades:
+        by_code.setdefault(t["code"], []).append(t)
+    reentry: dict = {}
+    for code, evs in by_code.items():
+        sh, cleared = 0.0, False
+        for e in sorted(evs, key=lambda x: (x["date"], 0 if x["side"] == "SPLIT" else 1 if x["side"] == "B" else 2)):
+            if e["side"] == "SPLIT":
+                sh *= float(e.get("ratio") or 1) or 1
+            elif e["side"] == "B":
+                if cleared and in_period(e["date"], period):
+                    r = reentry.setdefault(code, {"code": code, "name": e.get("name") or code, "n": 0, "dates": []})
+                    if e["date"] not in r["dates"]:
+                        r["n"] += 1
+                        r["dates"].append(e["date"])
+                cleared = False
+                sh += float(e.get("shares") or 0)
+            else:
+                sh -= float(e.get("shares") or 0)
+                if sh <= 1e-6:
+                    sh, cleared = 0.0, True
+    re_list = sorted(reentry.values(), key=lambda x: -x["n"])
+
+    with_day = [e for e in entries if e.get("pos_day") is not None]
+    with_hold = [e for e in entries if e.get("hold_state")]
+    adds = [e for e in with_hold if e["hold_state"] != "新建仓"]
+    return {
+        "same_day": {"n": len(same_day), "items": same_day[:20]},
+        "reentry": {"n": sum(r["n"] for r in re_list), "codes": len(re_list), "items": re_list[:20]},
+        "buy_high": {**_entry_stats([e for e in with_day if e["pos_day"] >= 0.8], len(with_day)),
+                     "others": _entry_stats([e for e in with_day if e["pos_day"] < 0.8], len(with_day))},
+        "add_below_cost": {**_entry_stats([e for e in adds if e["hold_state"].startswith("低于")], len(adds)),
+                           "others": _entry_stats([e for e in adds if not e["hold_state"].startswith("低于")], len(adds))},
+        "note": "同日既买又卖 = 同一标的同一天两个方向都有成交; 清仓后买回 = 持股归零后的下一次买入; "
+                "当日高位 = 买入价处在当天最低到最高区间的 80% 以上; 低于成本加仓 = 已持有时以低于移动平均成本 3% 以上的价格买入。"
+                "后两项只含 A 股个股与场内 ETF, 占比的分母分别是有当日 K 线的买入与加仓次数。",
     }
 
 

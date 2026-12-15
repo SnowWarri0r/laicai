@@ -9,7 +9,8 @@
 - 成交价是当时的真实价, K 线是前复权 —— 用当天不复权收盘(TDX /api/kline-all)换算到前复权标度
   (⚠️ TDX /api/kline-history 是前复权, 不能用); ETF 另外先按账本 SPLIT 行折算份额拆分(拆分在清仓后的没有 SPLIT 行, 靠前者)。
   换算后必须落在当天前复权高低区间(±3%)内才用, 否则试原价, 再不行改用当天前复权收盘当入场价(标 approx)。
-- 分组一「价格状态」(个股 + ETF): 买入价较前收涨跌、120 日区间位置、前 20 日涨跌。
+- 分组一「价格状态」(个股 + ETF): 买入价较前收涨跌、在当日高低区间的位置、120 日区间位置、前 20 日涨跌,
+  以及买入时这只票的持仓状态(新建仓 / 低于持仓成本加仓 / 成本附近 / 高于成本加仓; 持仓成本 = 买入日之前的移动平均成本)。
 - 分组二「量价形态 / 暴跌风险」(仅个股): 由分析插件(services/analyzers.review_all)判定; 全市场历史统计
   来自插件的离线校准, 与你的结果并排给出。ETF 不适用这套个股统计。
 """
@@ -25,10 +26,17 @@ _TTL = 3600
 _lock = asyncio.Lock()          # 复盘页与 K 线弹窗的镜子可能同时触发首次计算, 只算一次
 MARKET = "sh000852"          # 中证1000: 个股超额的对照基准
 RISK_BANDS = (("第 9~10 档(高)", 9, 10), ("第 4~8 档", 4, 8), ("第 1~3 档(低)", 1, 3))
+NEW_POSITION = -99.0   # add_vs_cost 的取值: 买入前未持有(与「低于成本」的负比例区分开)
 # 价格状态分组: (标题, 字段, [(标签, 下界含, 上界不含, 说明)]) —— 复盘页与「买入前的镜子」共用同一份口径
 PRICE_BUCKETS = (
     ("买入价相对前一日收盘", "chg_at_buy", (("涨 ≥5% 时买", 0.05, 9, "盘中已经大涨"), ("涨 2%~5% 时买", 0.02, 0.05, ""),
                                          ("±2% 以内买", -0.02, 0.02, ""), ("跌 ≥2% 时买", -9, -0.02, "盘中下跌"))),
+    ("买入价在当日高低区间的位置", "pos_day", (("当日高位(≥80%)", 0.8, 9, "接近当日最高价"), ("中间", 0.2, 0.8, ""),
+                                               ("当日低位(≤20%)", -9, 0.2, "接近当日最低价"))),
+    ("买入时的持仓状态", "add_vs_cost", (("新建仓", NEW_POSITION - 1, NEW_POSITION + 1, "此前未持有"),
+                                       ("低于持仓成本 ≥3% 时加仓", -0.98, -0.03, "浮亏中加仓, 摊低成本"),
+                                       ("成本附近加仓(±3%)", -0.03, 0.03, ""),
+                                       ("高于持仓成本 ≥3% 时加仓", 0.03, 99, "浮盈中加仓"))),
     ("买入前一日在近 120 日区间的位置", "pos120", (("高位(≥80%)", 0.8, 9, ""), ("中间", 0.2, 0.8, ""), ("低位(≤20%)", -9, 0.2, ""))),
     ("买入前 20 个交易日的涨跌", "ret20_before", (("已涨 ≥20%", 0.20, 99, ""), ("-15% ~ +20%", -0.15, 0.20, ""),
                                               ("已跌 ≥15%", -9, -0.15, ""))),
@@ -99,6 +107,52 @@ async def _decisions() -> list[dict]:
     return sorted(out, key=lambda x: (x["date"], x["code"]))
 
 
+def pre_day_states(events: list[dict]) -> dict:
+    """一只标的的流水(按日期排好; {date, side: B|S|SPLIT, price, shares, ratio}) → {有买入的日期: (此前持股, 移动平均成本)}。
+    「此前」= 买入日之前各交易日的流水, 同一天的其他成交不算。卖出不改平均成本; 拆分按比例调股数与成本。"""
+    sh = cost = 0.0
+    out: dict = {}
+    for d in sorted({e["date"] for e in events}):
+        day = [e for e in events if e["date"] == d]
+        if any(e["side"] == "B" for e in day):
+            out[d] = (sh, cost / sh if sh > 1e-9 else None)
+        for e in sorted(day, key=lambda e: 0 if e["side"] == "SPLIT" else 1 if e["side"] == "B" else 2):
+            n = float(e.get("shares") or 0)
+            if e["side"] == "SPLIT":
+                r = float(e.get("ratio") or 0)
+                if r > 0:
+                    sh *= r
+            elif e["side"] == "B" and n > 0:
+                sh += n
+                cost += n * float(e.get("price") or 0)
+            elif e["side"] == "S" and n > 0 and sh > 1e-9:
+                k = min(n, sh) / sh
+                sh -= min(n, sh)
+                cost *= 1 - k
+    return out
+
+
+def add_vs_cost(state, price: float):
+    """(此前持股, 平均成本) + 买入价 → 买入价相对持仓成本的比例; 此前未持有返回 NEW_POSITION。"""
+    if not state or state[0] <= 1e-9 or not state[1]:
+        return NEW_POSITION
+    return price / state[1] - 1
+
+
+async def _hold_states() -> dict:
+    """{code: pre_day_states(...)}, 流水口径与期间复盘一致(含已清仓归档的 ETF)。"""
+    from services.period_review import load_trades
+    try:
+        trades = await load_trades()
+    except Exception as e:  # noqa: BLE001
+        print(f"[entry-review] 持仓状态流水读取失败: {e}")
+        return {}
+    by: dict = {}
+    for t in trades:
+        by.setdefault(t["code"], []).append(t)
+    return {c: pre_day_states(sorted(ev, key=lambda x: x["date"])) for c, ev in by.items()}
+
+
 async def _bars(code: str, n: int) -> list[dict]:
     from services.market_data import _cst_now, _is_a_share_trading_day, get_historical_data
     df = await get_historical_data(code, n)
@@ -135,7 +189,9 @@ def _entry_facts(bars: list[dict], i: int, price: float, raw_close: float | None
         entry, approx = b["close"], True
     prev = bars[i - 1]["close"] if i >= 1 else None
     f = {"entry_qfq": round(entry, 4), "approx": approx,
-         "chg_at_buy": (entry / prev - 1) if prev else None, "pos120": None, "ret20_before": None}
+         "chg_at_buy": (entry / prev - 1) if prev else None, "pos120": None, "ret20_before": None,
+         "pos_day": (min(max((entry - b["low"]) / (b["high"] - b["low"]), 0.0), 1.0)
+                     if b["high"] > b["low"] and not approx else None)}
     if i >= 120:
         w = bars[i - 120:i]
         lo, hi = min(x["low"] for x in w), max(x["high"] for x in w)
@@ -221,6 +277,7 @@ async def _build(ck: str) -> dict:
             return code, await _bars(code, n_bars), await _raw_close(code)
 
     got = dict((c, (b, r)) for c, b, r in await asyncio.gather(*[one(c) for c in codes]))
+    holds = await _hold_states()
     try:
         idx = await asyncio.to_thread(_kline_for_symbol, MARKET, n_bars + 20)
     except Exception:  # noqa: BLE001
@@ -244,6 +301,8 @@ async def _build(ck: str) -> dict:
         for h in (5, 20):
             e, s = idx_by.get(f[f"end{h}"] or ""), idx_by.get(d["date"])
             f[f"ex{h}"] = (f[f"r{h}"] - (e["close"] / s["open"] - 1)) if (f[f"r{h}"] is not None and e and s and s.get("open")) else None
+        hs = holds.get(d["code"])
+        f["add_vs_cost"] = add_vs_cost(hs.get(d["date"]), d["price_orig"]) if hs is not None else None
         rows.append({**d, **f, "patterns": [], "risk_decile": None})
 
     # 个股: 插件判定买入前一日的形态与风险档
@@ -307,6 +366,9 @@ async def _build(ck: str) -> dict:
             "price": round(r["price_orig"], 4), "approx": r["approx"],
             "chg_at_buy_pct": None if r["chg_at_buy"] is None else round(r["chg_at_buy"] * 100, 2),
             "pos120": None if r["pos120"] is None else round(r["pos120"], 2),
+            "pos_day": None if r["pos_day"] is None else round(r["pos_day"], 2),
+            "hold_state": bucket_of("add_vs_cost", r["add_vs_cost"]),
+            "vs_cost_pct": None if r["add_vs_cost"] in (None, NEW_POSITION) else round(r["add_vs_cost"] * 100, 1),
             "ret20_before_pct": None if r["ret20_before"] is None else round(r["ret20_before"] * 100, 1),
             "patterns": [names.get(p, p) for p in r["patterns"]], "risk_decile": r["risk_decile"],
             "r5_pct": None if r["r5"] is None else round(r["r5"] * 100, 2),
@@ -354,13 +416,22 @@ async def mirror(code: str) -> dict:
     state = {"date": last["date"],
              "pos120": (last["close"] - lo) / (hi - lo) if hi > lo else None,
              "ret20_before": last["close"] / bars[-21]["close"] - 1 if len(bars) > 21 else None,
-             "chg_at_buy": None}
+             "chg_at_buy": None, "pos_day": None, "add_vs_cost": None}
+    price = None
     try:
         q = (await get_realtime_quotes([bare])).get(bare) or {}
-        if q.get("price") and q.get("prev_close"):
-            state["chg_at_buy"] = q["price"] / q["prev_close"] - 1
+        price = q.get("price")
+        if price and q.get("prev_close"):
+            state["chg_at_buy"] = price / q["prev_close"] - 1
+        if price and q.get("high") and q.get("low") and q["high"] > q["low"]:
+            state["pos_day"] = min(max((price - q["low"]) / (q["high"] - q["low"]), 0.0), 1.0)
     except Exception:  # noqa: BLE001
         pass
+    if price:   # 「现在」的持仓状态: 全部流水重放到今天, 再看此刻的价格
+        from services.period_review import load_trades
+        ev = sorted([t for t in await load_trades() if t["code"] in (bare, code)], key=lambda x: x["date"])
+        st = pre_day_states(ev + [{"date": "9999-12-31", "side": "B", "price": price, "shares": 0}])
+        state["add_vs_cost"] = add_vs_cost(st.get("9999-12-31"), price)
     matches = []
     for pg in rv["price_groups"]:
         lab = bucket_of(pg["key"], state[pg["key"]])
