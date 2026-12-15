@@ -5,7 +5,7 @@ import StockAskModal from '../StockAskModal'
 import GroupPicker from './GroupPicker'
 import { pctColor, boardOf, WL_DEFAULT } from './shared'
 import PriceVolumeTable from '../kline/PriceVolumeTable'
-import { OrderBook, Ticks, LhbPanel, AbnormalMovePanel } from '../kline/panels'
+import { OrderBook, Ticks, LhbPanel, AbnormalMovePanel, TopBottomPanel } from '../kline/panels'
 import { useCompany, CompanyDetail } from '../kline/CompanyProfile'
 
 // 右侧面板: 选中股票看 K线(铺满); 想问就点"问 AI"或底部输入框 → 弹出式对话(与问问市场样式一致)
@@ -196,6 +196,7 @@ export default function StockPanel({ stock, watched, onToggleWatch, groups, myGr
         </div>
         {/* 深度龙虎榜(自带折叠, 点开才拉数据) */}
         {isA && tdxOn && <div className="shrink-0"><AbnormalMovePanel code={code} /></div>}
+        {isA && tdxOn && <div className="shrink-0"><TopBottomPanel code={code} /></div>}
         {isA && <div className="shrink-0 mt-1.5"><LhbPanel code={code} /></div>}
       </div>
 

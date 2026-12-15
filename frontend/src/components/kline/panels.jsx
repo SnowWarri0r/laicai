@@ -176,6 +176,55 @@ export function LhbPanel({ code }) {
 }
 
 // ---------------------------------------------------------------------------
+// 顶底线: 日线 / 60 分 / 30 分在近 75 根区间里的位置(越高越超卖), 60/30 合判, 附大盘
+// ---------------------------------------------------------------------------
+const LEVEL_CLS = { 高位: 'text-warn', 低位: 'text-info', 中位: 'text-text-dim' }
+
+function Spark({ series, lines }) {
+  if (!series || series.length < 2) return null
+  const W = 72, H = 16, vs = series.map(p => p[1])
+  const lo = Math.min(...vs, lines.high), hi = Math.max(...vs, lines.low)
+  const y = v => H - (v - lo) / ((hi - lo) || 1) * H
+  const pts = vs.map((v, i) => `${(i / (vs.length - 1) * W).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
+  return (
+    <svg width={W} height={H} className="inline-block align-middle ml-1">
+      <line x1="0" x2={W} y1={y(lines.low)} y2={y(lines.low)} stroke="currentColor" className="text-info" strokeDasharray="2 2" strokeWidth="0.6" />
+      <line x1="0" x2={W} y1={y(lines.high)} y2={y(lines.high)} stroke="currentColor" className="text-warn" strokeDasharray="2 2" strokeWidth="0.6" />
+      <polyline points={pts} fill="none" stroke="currentColor" className="text-text-dim" strokeWidth="1" />
+    </svg>
+  )
+}
+
+export function TopBottomPanel({ code }) {
+  const [d, setD] = useState(null)
+  useEffect(() => {
+    if (!code) return
+    let alive = true
+    setD(null)
+    fetchJSON(`/api/market/tdx/topbottom/${encodeURIComponent(code)}`)
+      .then(r => { if (alive) setD(r?.data || null) })
+      .catch(() => { if (alive) setD(null) })
+    return () => { alive = false }
+  }, [code])
+  if (!d) return null
+  const Lv = ({ v }) => v ? <span className={LEVEL_CLS[v]}>{v}</span> : <span className="text-text-muted">--</span>
+  return (
+    <div className="mt-2 border-t border-border-subtle pt-2 text-[11px] text-text-dim flex flex-wrap gap-x-3 gap-y-1 items-center" title={d.note}>
+      <span className="text-text-muted">顶底线</span>
+      {['day', '60m', '30m'].map(k => d[k] && (
+        <span key={k} title={`截至 ${d[k].at}; 虚线为低位线 ${d.lines.low} / 高位线 ${d.lines.high}`}>
+          {d[k].label} <span className="font-mono text-text">{d[k].value}</span> <Lv v={d[k].level} />
+          <Spark series={d[k].series} lines={d.lines} />
+        </span>
+      ))}
+      <span>60/30 合判 <Lv v={d.combined} /></span>
+      <span className="text-text-muted">大盘 60/30 <Lv v={d.market?.combined} />
+        {d.market?.day && <> · 日线 <Lv v={d.market.day.level} /></>}</span>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // 异常波动偏离值: 相对基准综指的 3/10/30 日偏离、同向异动次数、次日上沿与腾窗(客观测算)
 // ---------------------------------------------------------------------------
 const pct1 = v => v == null ? '--' : `${(v * 100).toFixed(1)}%`

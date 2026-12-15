@@ -345,6 +345,16 @@ async def tdx_abnormal_move(stock_code: str):
     return {"enabled": _tdx.is_enabled(), "data": data}
 
 
+@router.get("/tdx/topbottom/{stock_code}")
+async def tdx_topbottom(stock_code: str):
+    """顶底线: 日线 / 60 分 / 30 分的位置(高位 / 中位 / 低位)与 60/30 合判, 附大盘同口径。"""
+    import services.tdx_client as _tdx
+    from services import topbottom as _tb
+    bare = _tdx_bare(stock_code)
+    data = await _tb.get(bare) if bare else None
+    return {"enabled": _tdx.is_enabled(), "data": data}
+
+
 @router.get("/trading-day")
 async def trading_day_status():
     """Whether today (CST) is an A-share trading day. Excludes weekends + 法定假日.
