@@ -86,7 +86,7 @@ The sidebar is split by one question: does it concern my own money or not. The Q
 | | Cash flow | Monthly income, spending, net savings and disposable budget |
 | | Performance | Benchmark comparison, [sector radar](#sectors-and-sentiment), [equity curve](#review), holding correlation |
 | | Allocation | [Template allocation gaps](#allocation), A-share sector gaps, ETF exposure |
-| | Review | "Market → tomorrow" tab: market overview at close, [review panorama](#review-panorama), trade plans; "My trades" tab: [daily / weekly / monthly / overall review](#review), close summary, [entry review](#entry-review) |
+| | Review | "Market → tomorrow" tab: market overview at close, [review panorama](#review-panorama), trade plans; "My trades" tab: [daily / weekly / monthly / overall review](#review), [period review](#review), close summary, [entry review](#entry-review) |
 | Market | Open & sentiment | [Morning briefing](#morning-briefing-and-close-summary), sentiment gauge and sentiment cycle |
 | | Sectors | Sector turnover share, trend matrix, sector momentum, [ETF theme X-ray](#etf-theme-x-ray) |
 | | Rankings | [Nine-tab market rankings](#market-rankings), concept rotation board, K-line overlay |
@@ -253,7 +253,8 @@ Both are structural descriptions, not forecasts.
 - **Company profile**: sub-industry, business summary and revenue breakdown.
 - **Panic-exit index** (0–100): scored from the day's drop, close position, volume ratio, breakdown or new low, and losing streak, with its percentile over the last 120 days. Hover shows offline statistics over about 2.63 million stock-days (2019–2026): high scores without a limit-down show no clear difference in subsequent moves; after a limit-down, stocks stay weaker on average.
 - **Institutional buying**: net buy, appearance count and change since the last appearance of institutional seats on the dragon-tiger list over 30 days. Only disclosed days are visible, so it is a sample.
-- **Entry mirror**: for the stock's current state (today's change, position in its 120-day range, prior 20-day change), how many times you bought in the same state before and what happened in the following 20 days. Uses the same grouping as [entry review](#entry-review).
+- **Abnormal-move deviation** (A-share stocks): following exchange rules, computes the 3-day cumulative daily deviation and the 10-day and 30-day interval deviations against the board's benchmark composite index (Shanghai main board, Shenzhen main board, ChiNext, STAR, Beijing each have their own), plus the count of same-direction ordinary abnormal moves within 10 days. Shows the remaining room to each severe-move threshold; assuming the index closes flat tomorrow, estimates the highest price that avoids a severe move, flags whether today's limit-up price would cross it, and lists how that ceiling shifts over the next 5 trading days as the windows roll. Also shown in the rankings stock panel.
+- **Entry mirror**: for the stock's current state (today's change, position in today's range, position in its 120-day range, prior 20-day change, price versus your own position cost), how many times you bought in the same state before and what happened in the following 20 days. Uses the same grouping as [entry review](#entry-review).
 
 Intraday, weekly / monthly K-lines, the order book and tick trades require the [TDX data source](#tdx-data-source); without it the detail page offers daily K-lines only.
 
@@ -329,6 +330,7 @@ The Review page has two tabs. "Market → tomorrow" holds the market overview at
 - **Correlation matrix**: pairwise daily-return correlation of holdings, and each against the CSI 300.
 - **Today's attribution**: portfolio-wide (A-shares, HK/US stocks, funds, digital assets, bots) daily moves with matching news.
 - **Period statistics**: win rate, profit/loss ratio, average holding period and intraday round-trip detection; A-shares and funds counted together, splits not counted as trades.
+- **Period review**: by year or month, buy/sell decision counts and turnover, trading costs, realized P&L bucketed by holding period, per-market fills, and 5- and 20-day results after this period's buys. A "trading behavior" block is computed from fills alone: same-day buy and sell, buying back after fully exiting (with names and counts), buying in the top of the day's range (above 80%) and adding more than 3% below position cost; the last two are shown next to the results of all other buys.
 - **AI review**: uses the TWR figures above and that day's look-through exposure to assess consistency with your stated discipline; with the [trading handbook](#trading-handbook) connected, it checks against the handbook's rules and cites their sources. It evaluates only what already happened.
 - **Market overview at close**: limit counts, failed-limit rate, win rate, highest streak, sectors and styles where money concentrated, leaders, inflow ranking and institutional dragon-tiger activity.
 - **Holiday context**: within 7 trading days before and 5 after the Spring Festival and National Day holidays, shows days until the break and how the CSI 1000 and SSE Composite behaved around the same holiday in past years.
@@ -339,7 +341,8 @@ The Review page has two tabs. "Market → tomorrow" holds the market overview at
 
 Places every active buy back on its K-line, groups buys by the state visible at the previous day's close, and reports actual returns after 5 and 20 trading days.
 
-- **Price state** (stocks and ETFs): buy price versus previous close, previous day's position in its 120-day range, prior 20-day change.
+- **Price state** (stocks and ETFs): buy price versus previous close, buy price's position in the day's high-low range, previous day's position in its 120-day range, prior 20-day change.
+- **Position state**: whether the buy opened a new position or added more than 3% below position cost, near cost, or more than 3% above cost; position cost is rebuilt from prior fills as a moving average, sells reduce it proportionally and splits are adjusted.
 - **Plugin verdicts** (stocks, needs an [analyzer plugin](#analyzer-plugins) implementing the review interface): patterns and risk tier on the day before the buy, next to market-wide statistics for the same group.
 - The groups that differ most from all buys are summarized at the top; per-trade detail is expandable.
 
@@ -353,7 +356,7 @@ A Q&A agent for questions about stocks and the market, money flows, industry cha
 
 | Area | Contents |
 |---|---|
-| Price action | Real-time quotes with limit-up / limit-down detection, N-day price and volume, single-bar patterns, structure scans (head and shoulders, double tops, triangles, gaps, divergence, false breakouts), multi-period summaries |
+| Price action | Real-time quotes with limit-up / limit-down detection, N-day price and volume, single-bar patterns, structure scans (head and shoulders, double tops, triangles, gaps, divergence, false breakouts), multi-period summaries, abnormal-move deviation |
 | Money flow | Main-force flow, dragon-tiger seats, seat tracking, institutional seats, limit-up sentiment, advance/decline distribution, sector momentum, shareholder structure |
 | Fundamentals | Financials for A / HK / US stocks (converted by reporting currency), company profile and controlling shareholder, objective red-flag list (penalties, inquiries, insider selling, lock-up expiries, goodwill) |
 | News | Stock news, structured announcements (US via SEC EDGAR with 8-K items explained), macro flashes, web search, full-page reading |
@@ -380,7 +383,7 @@ About 50 base tools; [Knowledge Planet](#knowledge-planet) adds 3, the [trading 
 - **Follow-ups while answering**: the input stays open; additions go to the turn's inbox and are read at the next step. Additions arriving after the answer are merged into a new question automatically. The input wraps and grows with its content (Enter sends, Shift+Enter inserts a line break).
 - **Sub-agents**: the main agent can dispatch sub-agents with separate contexts via `dispatch_tasks`, either in parallel for aggregation or as background tasks whose results return to the conversation as cards. Sub-agents cannot dispatch further tasks or write to the profile or trade plans; at most 3 run at once, 5 per dispatch and 10 per turn.
 - **Scheduled tasks**: a query can be scheduled for a later time in conversation. Schedules survive restarts; a background sub-agent runs them on time and posts the result to the original conversation and the watcher panel.
-- **Inline components**: "name (code)" in answers opens the stock detail; K-line, intraday and comparison charts render in place. Intraday charts can carry annotations: key levels (price lines, observation bands, key points) and post-session review sell / buy-back points (numbered S1, B1… by time, with full notes listed under the chart and a callout shown when hovering a tag or list row). The stock's actual fills that day are drawn as solid B/S dots on the same chart for comparison.
+- **Inline components**: "name (code)" in answers opens the stock detail; K-line, intraday and comparison charts render in place. Daily K-lines can carry annotations: reference, buy, sell and stop-loss price lines, price bands and marked points, numbered and explained one by one under the chart, with your actual fills overlaid; opening a day's intraday chart carries over the lines and bands near that day's prices. When discussing entry and exit timing, the daily chart covers price levels and an intraday review chart covers timing. Intraday charts can carry annotations: key levels (price lines, observation bands, key points) and post-session review sell / buy-back points (numbered S1, B1… by time, with full notes listed under the chart and a callout shown when hovering a tag or list row). The stock's actual fills that day are drawn as solid B/S dots on the same chart for comparison.
 - **Stock drawer**: any stock can open the same chat panel, with the same mid-answer additions, sub-task bar and result cards.
 
 **Quality controls**
@@ -394,7 +397,7 @@ About 50 base tools; [Knowledge Planet](#knowledge-planet) adds 3, the [trading 
 | User memory | The agent can remember preferences and how you refer to things; writes made after reading external text require confirmation, and memories can be reviewed and deleted on the "AI 记忆" page in the sidebar, whose badge counts items awaiting confirmation or review. Changeable circumstances such as available funds or near-term position plans are stored as dated time-bound entries; after 30 days without reconfirmation they are flagged for review: when an answer depends on one, the agent first asks whether it still holds, and the page offers a one-click reconfirm |
 | Past Q&A recall | Searches earlier conversations across sessions by stock name or keyword, returning dates and snippets, and can read back a whole session; quotes carry their date and market facts are re-checked with current data |
 | Nightly consolidation | After 20:40 each day, reviews the day's new conversations and proposes additions, rewrites, merges or removals for user memory; each proposal cites the user's words, kept only if the quote appears verbatim in that user message, and takes effect after confirmation |
-| Stock notes | The nightly pass also extracts, from Q&A transcripts, each stock's business, value-chain position, relationships, dated events, conclusions reached at the time and the user's own views, one page per stock with source and date on every entry; market figures and positions/trades are excluded. The system prompt carries only an index of stocks that have notes, and the agent reads a page on demand; entries can be reviewed and deleted on the "AI 记忆" page, and a stock's notes can also be expanded in its analysis drawer |
+| Stock notes | The nightly pass also extracts, from Q&A transcripts, each stock's business, value-chain position, relationships, dated events, conclusions reached at the time and the user's own views, one page per stock with source and date on every entry; market figures and positions/trades are excluded. The system prompt carries only an index of stocks that have notes, and the agent reads a page on demand; entries can be reviewed and deleted on the "AI 记忆" page, and a stock's notes can also be expanded in its analysis drawer. Conclusion entries carry a validity period (short for technical and flow calls, long for fundamental ones) and a falsification condition; once expired they are marked for re-checking on the notes page, the agent checks the condition against current data before citing one and states the result, and a later session confirming it still holds extends the period while one refuting it retires the entry |
 
 **Safety boundaries**: sub-agents that process third-party text (such as full announcements) can only use tools that query public data by code, with parameters limited to codes, dates and numbers; the text is wrapped in random delimiters and declared non-executable. Tool restrictions apply both when tools are offered and when they are executed.
 
@@ -531,6 +534,13 @@ Optionally reads a local rule-library directory (default `~/data/rule-library`, 
 
 Field formats are documented in `services/rule_library.py`. The library is read locally and never shipped with the repository. When present, the Q&A agent gains two tools: `search_rule_library` looks up rules and cards by situation or keyword, optionally within one style; `search_rule_notes` searches the source articles by term and date range, or reads one in full by `doc_id`. Results are tagged `[规则库]` and `[规则库原文]`. Without the directory neither tool appears.
 
+Two more optional directories use the same `rules.json` format and live apart from the library, so re-syncing the library leaves them untouched:
+
+- **My rules** (default `~/data/rule-library-mine`, env `LICAI_RULE_LIBRARY_MINE`): playbook rules the user wrote. Ranked slightly higher in search, always returned alongside search results, and applied first when discussing entries, exits and sizing.
+- **External research** (default `~/data/rule-library-ext`, env `LICAI_RULE_LIBRARY_EXT`): rules distilled from third-party empirical studies and research articles, with source and sample definition; no ranking boost.
+
+Entries in either directory may carry `evidence`, recording the facts behind the conclusion at the time: the conclusion and key figures, the data cutoff `as_of`, the sample window, a falsification condition, and an optional recheck spec (backtest script, metric and original value). `python scripts/rule_recheck.py` counts only events after the cutoff, reruns the backtest and appends the result to the recheck history without touching the original evidence; it compares direction with the original and reports consistent, weaker, reversed, diverged or insufficient sample. The agent cites the cutoff date and the latest out-of-sample result alongside the evidence.
+
 <h3 id="extension-data-sources-provider">Extension data sources (provider)</h3>
 
 All built-in data sources are public endpoints that need no account. Four kinds of data are only available from commercial terminals and require your own credentials:
@@ -628,6 +638,9 @@ licai/
 │   ├── sector_share        # sector turnover-share archive
 │   ├── etf_xray            # ETF theme X-ray
 │   ├── entry_review        # entry review
+│   ├── period_review       # period review and trading behavior
+│   ├── abnormal_move       # abnormal-move deviation
+│   ├── rule_library        # trading rule library (incl. my rules, external research)
 │   ├── panic_index         # panic-exit index
 │   ├── exright             # ex-rights restoration
 │   ├── morning_briefing    # morning briefing
@@ -646,7 +659,7 @@ licai/
 │   └── providers/          # extension data-source protocol (no implementations)
 ├── evals/                  # Q&A regression evals
 ├── frontend/               # React + Vite
-├── scripts/                # demo data, reading rules, tool gaps, etc.
+├── scripts/                # demo data, reading rules, tool gaps, rule evidence rechecks, etc.
 ├── docs/                   # data-source notes, provider protocol, screenshots
 ├── config.example.py       # config template
 ├── database.py             # SQLite schema and data access
