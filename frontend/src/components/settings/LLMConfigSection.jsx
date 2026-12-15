@@ -2,17 +2,28 @@ import { useEffect, useState } from 'react'
 import { api } from '../../hooks/useApi'
 
 const FORMATS = [
-  { value: 'anthropic', label: 'Anthropic Messages', url: 'https://api.anthropic.com', path: '/v1/messages',
-    map: '{"smart":"claude-opus-5-5","balanced":"claude-sonnet-5-5","fast":"claude-sonnet-5-5"}' },
-  { value: 'openai-responses', label: 'OpenAI Responses', url: 'https://api.openai.com/v1', path: '/v1/responses',
-    map: '{"smart":"gpt-5","balanced":"gpt-5","fast":"gpt-5-mini"}' },
-  { value: 'openai-chat', label: 'OpenAI Chat Completions', url: 'https://中转站域名/v1', path: '/v1/chat/completions',
-    map: '{"smart":"deepseek-chat","balanced":"deepseek-chat","fast":"deepseek-chat"}' },
-  { value: 'claude-code', label: '本机 Claude Code（订阅）', url: '', path: '',
-    map: '{"smart":"claude-opus-5-5","balanced":"claude-sonnet-5-5","fast":"claude-sonnet-5-5"}' },
-  { value: 'codex', label: '本机 Codex（ChatGPT 订阅）', url: '', path: '',
-    map: '{"smart":"gpt-6-astra","balanced":"gpt-6-luna","fast":"gpt-6-luna"}' },
+  { value: 'anthropic', label: 'Anthropic Messages', url: 'https://api.anthropic.com', path: '/v1/messages' },
+  { value: 'openai-responses', label: 'OpenAI Responses', url: 'https://api.openai.com/v1', path: '/v1/responses' },
+  { value: 'openai-chat', label: 'OpenAI Chat Completions', url: 'https://中转站域名/v1', path: '/v1/chat/completions' },
+  { value: 'claude-code', label: '本机 Claude Code（订阅）', url: '', path: '' },
+  { value: 'codex', label: '本机 Codex（ChatGPT 订阅）', url: '', path: '' },
 ]
+
+const TIERS = [
+  { key: 'smart', label: 'smart', use: '问问市场、情绪 / 板块 / 持仓解读' },
+  { key: 'balanced', label: 'balanced', use: '新闻、早报、基本面、多视角等批量分析' },
+  { key: 'fast', label: 'fast', use: '盯盘员深挖筛选' },
+]
+const CLAUDE_DEFAULT = { smart: 'claude-opus-5-5', balanced: 'claude-sonnet-5-5', fast: 'claude-sonnet-5-5' }
+const BORROW = { smart: ['balanced', 'fast'], balanced: ['smart', 'fast'], fast: ['balanced', 'smart'] }
+
+// 与后端 llm_client.tier_plan 同一规则: 没填的档在 Claude 接口用默认, 其余接口先沿用已填的档
+function tierHint(fmt, tiers, key) {
+  if (fmt === 'anthropic' || fmt === 'claude-code') return `默认 ${CLAUDE_DEFAULT[key]}`
+  const b = BORROW[key].find(o => tiers[o]?.trim())
+  if (b) return `沿用 ${b} 档: ${tiers[b].trim()}`
+  return fmt === 'codex' ? 'Codex 配置的默认模型' : '未配置, 至少填一档'
+}
 
 export function LLMConfigSection() {
   const [apiFormat, setApiFormat] = useState('anthropic')
@@ -21,7 +32,9 @@ export function LLMConfigSection() {
   const [apiKeyHeader, setApiKeyHeader] = useState('x-api-key')
   const [apiKeyPrefix, setApiKeyPrefix] = useState('')
   const [proxy, setProxy] = useState('')
-  const [modelMap, setModelMap] = useState('')
+  const [tiers, setTiers] = useState({ smart: '', balanced: '', fast: '' })
+  const [extraMap, setExtraMap] = useState({})
+  const [models, setModels] = useState({ list: [], error: '', loading: false })
   const [status, setStatus] = useState({ text: '', ok: null })
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -38,21 +51,25 @@ export function LLMConfigSection() {
       setApiKeyHeader(f !== 'anthropic' && h === 'x-api-key' ? '' : h)
       setApiKeyPrefix(d.db_api_key_prefix || '')
       setProxy(d.db_proxy || '')
-      setModelMap(d.db_model_map && Object.keys(d.db_model_map).length ? JSON.stringify(d.db_model_map, null, 2) : '')
+      const mm = d.db_model_map || {}
+      setTiers({ smart: mm.smart || '', balanced: mm.balanced || '', fast: mm.fast || '' })
+      setExtraMap(Object.fromEntries(Object.entries(mm).filter(([k]) => !TIERS.some(t => t.key === k))))
+      detectModels()
     }).catch(() => {})
   }, [])
+
+  const detectModels = () => {
+    setModels(m => ({ ...m, loading: true }))
+    api.getLLMModels()
+      .then(r => setModels({ list: r.models || [], error: r.error || '', loading: false }))
+      .catch(e => setModels({ list: [], error: e.message || String(e), loading: false }))
+  }
 
   const handleSave = async () => {
     setSaving(true)
     try {
-      let modelMapObj = {}
-      if (modelMap.trim()) {
-        try { modelMapObj = JSON.parse(modelMap) } catch {
-          setStatus({ text: '模型映射 JSON 格式错误', ok: false })
-          setSaving(false)
-          return
-        }
-      }
+      const modelMapObj = { ...extraMap }
+      for (const t of TIERS) if (tiers[t.key].trim()) modelMapObj[t.key] = tiers[t.key].trim()
       await api.saveLLMConfig({
         api_format: apiFormat,
         base_url: baseUrl.trim(),
@@ -66,6 +83,7 @@ export function LLMConfigSection() {
       setStatus({ text: '已保存', ok: true })
       if (apiKey.trim()) setDbHasKey(true)
       setApiKey('')
+      detectModels()
     } catch (e) {
       setStatus({ text: '保存失败: ' + (e.message || e), ok: false })
     }
@@ -108,6 +126,7 @@ export function LLMConfigSection() {
             onChange={e => {
               const v = e.target.value
               setApiFormat(v)
+              setModels({ list: [], error: '', loading: false })   // 识别结果属于已保存的接口, 换格式后不再适用
               if (v !== 'anthropic' && apiKeyHeader === 'x-api-key') setApiKeyHeader('')
               if (v === 'anthropic' && !apiKeyHeader) setApiKeyHeader('x-api-key')
             }}
@@ -173,14 +192,33 @@ export function LLMConfigSection() {
         </>}
 
         <div>
-          <label className="text-[11px] text-text-muted">模型别名映射（JSON，可选）</label>
-          <textarea rows={3}
-            className="w-full bg-bg border border-border rounded px-3 py-1.5 text-[12px] text-text font-mono outline-none focus:border-accent resize-none"
-            placeholder={fmt.map}
-            value={modelMap} onChange={e => setModelMap(e.target.value)}
-          />
-          <p className="text-[10px] text-text-muted mt-0.5">
-            所有 AI 功能只按三档取模型：smart（问问市场、情绪 / 板块 / 持仓解读）、balanced（新闻、早报、基本面、多视角等批量分析）、fast（盯盘员深挖筛选）。只填要改的档，其余用默认
+          <div className="flex items-baseline gap-2">
+            <label className="text-[11px] text-text-muted">模型档位</label>
+            <span className="text-[10px] text-text-muted">
+              {models.loading ? '识别中…'
+                : models.error ? <span className="text-bear">识别失败: {models.error}</span>
+                : models.list.length ? `已识别 ${models.list.length} 个可用模型, 输入框可下拉选择` : ''}
+            </span>
+            <button type="button" onClick={detectModels} disabled={models.loading}
+              className="ml-auto text-[10px] text-text-dim hover:text-text cursor-pointer disabled:opacity-50">识别可用模型</button>
+          </div>
+          <datalist id="llm-models">{models.list.map(m => <option key={m} value={m} />)}</datalist>
+          <div className="space-y-1.5 mt-1">
+            {TIERS.map(t => (
+              <div key={t.key} className="grid grid-cols-[72px_1fr] gap-2 items-center">
+                <span className="text-[11px] font-mono text-text-dim">{t.label}</span>
+                <div>
+                  <input list="llm-models" aria-label={`${t.label} 档模型`}
+                    className="w-full bg-bg border border-border rounded px-3 py-1.5 text-[12px] text-text font-mono outline-none focus:border-accent"
+                    placeholder={tierHint(apiFormat, tiers, t.key)}
+                    value={tiers[t.key]} onChange={e => setTiers(v => ({ ...v, [t.key]: e.target.value }))} />
+                  <p className="text-[10px] text-text-muted mt-0.5">{t.use}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="text-[10px] text-text-muted mt-1">
+            留空的档：Anthropic 与本机 Claude Code 用 Claude 默认；OpenAI 协议与 Codex 沿用已填的其它档，OpenAI 协议至少要填一档。识别按已保存的接口配置进行，改了接口先保存再识别
           </p>
         </div>
       </div>

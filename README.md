@@ -464,7 +464,7 @@ python scripts/seed_demo.py --peek      # 只生成 portfolio.demo.db, 不改动
 | Anthropic API key | `export ANTHROPIC_API_KEY=sk-ant-...` |
 | 兼容端点 / 中转站 | `LLM_API_FORMAT`（`anthropic` / `openai-responses` / `openai-chat`）、`LLM_BASE_URL`、`LLM_API_KEY`，以及按需设置 `LLM_API_KEY_HEADER`、`LLM_API_KEY_PREFIX`、`LLM_MODEL_MAP` |
 
-请求地址为 Base URL 加上协议路径（`/v1/messages`、`/v1/responses`、`/v1/chat/completions`），Base URL 已以 `/v1` 结尾时不重复拼接。OpenAI 两种协议默认以 `Authorization: Bearer` 鉴权，`LLM_API_KEY` 未设置时读取 `OPENAI_API_KEY`。所有 AI 功能只按三档取模型：`smart`（问问市场、情绪 / 板块 / 持仓解读）、`balanced`（新闻、早报、基本面、多视角等批量分析）、`fast`（盯盘员深挖筛选），`LLM_MODEL_MAP` 或设置页把这三档映射到实际模型，未映射的档使用默认（Opus 5.5 / Sonnet 5.5 / Sonnet 5.5）。联网搜索（web_search）是 Anthropic 服务端工具，仅在 Anthropic 官方端点与本机 Claude Code 下启用；提示缓存与自适应思考同样只对官方端点开启。
+请求地址为 Base URL 加上协议路径（`/v1/messages`、`/v1/responses`、`/v1/chat/completions`），Base URL 已以 `/v1` 结尾时不重复拼接。OpenAI 两种协议默认以 `Authorization: Bearer` 鉴权，`LLM_API_KEY` 未设置时读取 `OPENAI_API_KEY`。所有 AI 功能只按三档取模型：`smart`（问问市场、情绪 / 板块 / 持仓解读）、`balanced`（新闻、早报、基本面、多视角等批量分析）、`fast`（盯盘员深挖筛选），`LLM_MODEL_MAP` 或设置页把这三档映射到实际模型，设置页可按当前接口识别可用模型（`/v1/models`，Codex 读本机模型缓存）。未填的档：Anthropic 与本机 Claude Code 使用默认（Opus 5.5 / Sonnet 5.5 / Sonnet 5.5）；OpenAI 两种协议与 Codex 沿用已填的其它档，Codex 都没填时用它配置的默认模型；OpenAI 协议没有默认，至少填一档。联网搜索（web_search）是 Anthropic 服务端工具，仅在 Anthropic 官方端点与本机 Claude Code 下启用；提示缓存与自适应思考同样只对官方端点开启。
 
 以上各项也可在设置页的「LLM 配置」中填写，优先级为环境变量 > 设置页 > 默认值。问答 agent 启用了提示缓存；服务端过载（429 / 529）时按指数退避重试，超时不重试。
 

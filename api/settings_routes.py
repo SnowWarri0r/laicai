@@ -404,13 +404,27 @@ async def get_llm_config_api():
         "db_api_key_prefix": db_api_key_prefix or "",
         "db_proxy": db_proxy or "",
         "db_model_map": db_model_map,
+        "tier_plan": llm_client.tier_plan(),
     }
+
+
+@router.get("/llm/models")
+async def llm_models_api():
+    """按已保存的接口配置识别可用模型, 附三档当前实际用哪个模型。"""
+    import asyncio
+    r = await asyncio.to_thread(llm_client.list_models)
+    return {**r, "tier_plan": llm_client.tier_plan()}
 
 
 @router.post("/llm")
 async def save_llm_config_api(data: LLMConfig):
     """保存 LLM 配置到 DB 并应用."""
     import json
+    mm = {k: v.strip() for k, v in (data.model_map or {}).items() if isinstance(v, str) and v.strip()}
+    plan = llm_client.tier_plan(data.api_format, mm)
+    if any(not x["model"] for x in plan.values()):
+        raise HTTPException(status_code=400, detail="OpenAI 兼容接口没有默认模型: 模型档位至少填一档(例如 smart), 没填的档会沿用它")
+    data.model_map = mm
     await set_config("llm_api_format", data.api_format)
     await set_config("llm_base_url", data.base_url)
     if data.update_api_key and data.api_key:

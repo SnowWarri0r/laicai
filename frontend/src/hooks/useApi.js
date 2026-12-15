@@ -60,6 +60,7 @@ export const api = {
   getLLMConfig: () => fetchJSON('/api/settings/llm'),
   saveLLMConfig: (data) => fetchJSON('/api/settings/llm', { method: 'POST', body: JSON.stringify(data) }),
   testLLM: () => fetchJSON('/api/settings/llm/test', { method: 'POST' }),
+  getLLMModels: () => fetchJSON('/api/settings/llm/models'),
 
   getProxy: () => fetchJSON('/api/settings/proxy'),
   saveProxy: (proxy) => fetchJSON('/api/settings/proxy', { method: 'POST', body: JSON.stringify({ proxy }) }),

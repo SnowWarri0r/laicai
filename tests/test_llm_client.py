@@ -90,7 +90,7 @@ def test_resolve_model_with_map():
 
 def test_resolve_model_unknown_alias():
     llm._model_map = {"smart": "deepseek-chat"}
-    # 用户 map 没配的逻辑别名 → 落到默认别名(真实 Anthropic 模型)
+    # Anthropic 格式下没配的档 → Claude 默认(只改 smart 不影响其它档)
     assert llm.resolve_model("balanced") == llm._DEFAULT_ALIASES["balanced"]
     # 真正未知的名字 → 原样返回
     assert llm.resolve_model("turbo-x") == "turbo-x"

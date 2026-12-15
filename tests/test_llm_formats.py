@@ -147,12 +147,13 @@ def test_responses_stream_and_errors():
 
 @pytest.fixture
 def openai_cfg():
-    saved = (llm._api_format, llm._base_url, llm._api_key, llm._api_key_header, llm._api_key_prefix)
+    saved = (llm._api_format, llm._base_url, llm._api_key, llm._api_key_header, llm._api_key_prefix, llm._model_map)
+    llm._model_map = {"smart": "relay-model"}      # OpenAI 协议没有默认模型, 至少要填一档
     llm._api_key = "sk-test-0000"
     llm._api_key_header = llm._DEFAULT_API_KEY_HEADER
     llm._api_key_prefix = ""
     yield
-    llm._api_format, llm._base_url, llm._api_key, llm._api_key_header, llm._api_key_prefix = saved
+    llm._api_format, llm._base_url, llm._api_key, llm._api_key_header, llm._api_key_prefix, llm._model_map = saved
 
 
 class _Resp:

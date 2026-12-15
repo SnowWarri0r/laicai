@@ -178,8 +178,13 @@ _RETRYABLE_EXC = (
 )
 
 
-# 逻辑别名默认映射: 用户没配自定义 model_map 时, smart/balanced/fast 兜底到真实
-# Anthropic 模型, 否则"fast"会原样发出去被 404(测试连接/默认调用都受影响)。
+# ── 模型档位 ───────────────────────────────────────────
+# 调用方只写三档逻辑名, 实际模型先取设置里填的; 没填的档:
+#   Anthropic(含中转)与本机 Claude Code → Claude 默认(只改 smart 时 balanced/fast 仍是 Sonnet, 不跟着变贵);
+#   Codex 与 OpenAI 两种协议 → 先沿用同接口已填的其它档, 再取 Codex 自己配置的默认模型;
+#   OpenAI 协议后面可能是任何厂商, 不预设默认, 一档都没填就报配置错误。
+TIERS = ("smart", "balanced", "fast")
+_TIER_FALLBACK = {"smart": ("balanced", "fast"), "balanced": ("smart", "fast"), "fast": ("balanced", "smart")}
 _DEFAULT_ALIASES = {
     "smart": "claude-opus-5-5",
     "balanced": "claude-sonnet-5-5",
@@ -187,15 +192,69 @@ _DEFAULT_ALIASES = {
 }
 
 
-def resolve_model(model: str) -> str:
-    """Resolve a model name through the alias map.
+class ModelNotConfigured(RuntimeError):
+    """当前接口没有可用的默认模型, 且设置里一档都没填。"""
 
-    If model is a known alias (smart/balanced/fast), return the mapped value.
-    优先用户自定义 map, 再默认别名, 最后原样返回(直接模型名, 向后兼容)。
-    """
+
+def tier_plan(fmt: str | None = None, model_map: dict | None = None) -> dict:
+    """三档各自会用哪个模型及来源: {tier: {"model": str|None, "source": "设置"|"沿用 smart 档"|"默认"|"Codex 默认"|"未配置"}}。"""
+    fmt = fmt or _api_format
+    mm = _model_map if model_map is None else model_map
+    out = {}
+    for t in TIERS:
+        if mm.get(t):
+            out[t] = {"model": mm[t], "source": "设置"}
+            continue
+        if fmt in (_fmt.ANTHROPIC, _fmt.CLAUDE_CODE):
+            out[t] = {"model": _DEFAULT_ALIASES[t], "source": "默认"}
+            continue
+        borrow = next((o for o in _TIER_FALLBACK[t] if mm.get(o)), None)
+        if borrow:
+            out[t] = {"model": mm[borrow], "source": f"沿用 {borrow} 档"}
+        elif fmt == _fmt.CODEX:
+            from services import llm_codex
+            out[t] = {"model": llm_codex.default_model(), "source": "Codex 默认"}
+        else:
+            out[t] = {"model": None, "source": "未配置"}
+    return out
+
+
+def resolve_model(model: str) -> str:
+    """逻辑档位 → 实际模型(见 tier_plan); 设置里直接映射的完整模型名照映射; 其余原样返回。"""
     if model in _model_map:
         return _model_map[model]
-    return _DEFAULT_ALIASES.get(model, model)
+    if model in TIERS:
+        m = tier_plan()[model]["model"]
+        if not m:
+            raise ModelNotConfigured("当前接口格式没有默认模型: 在设置的「模型档位」里至少填一档(例如 smart), 没填的档会沿用它")
+        return m
+    return model
+
+
+def list_models(timeout: float = 10) -> dict:
+    """当前接口可用的模型 id 列表: {"models": [...], "error": str}。
+    Anthropic / OpenAI 协议请求 {base}/v1/models; Codex 读本机模型缓存; 本机 Claude Code 没有列表接口, 给 Claude 默认三档。"""
+    if _is_claude_code():
+        return {"models": sorted(set(_DEFAULT_ALIASES.values())), "error": ""}
+    if _is_codex():
+        from services import llm_codex
+        ms = llm_codex.models()
+        return {"models": ms, "error": "" if ms else "没读到本机 Codex 的模型缓存(先在终端运行一次 codex)"}
+    try:
+        token, is_oauth = _resolve_auth()
+        headers = _build_headers(token, is_oauth)
+        base = _base_url.rstrip("/")
+        if not re.search(r"/v\d+[a-z]*$", base):
+            base += "/v1"
+        resp = _llm_session.get(base + "/models", headers=headers, timeout=timeout)
+        if not resp.ok:
+            return {"models": [], "error": f"{resp.status_code} {_safe_error_body(resp)}"[:200]}
+        data = resp.json()
+        rows = data.get("data") if isinstance(data, dict) else data
+        ids = sorted({str(r.get("id")) for r in rows or [] if isinstance(r, dict) and r.get("id")})
+        return {"models": ids, "error": "" if ids else "接口没有返回模型列表"}
+    except Exception as e:
+        return {"models": [], "error": str(e)[:200]}
 
 
 def get_model_map() -> dict[str, str]:
@@ -998,9 +1057,10 @@ def test_connection() -> dict:
     """发送一条最小请求测试连接。返回 {ok, latency_ms, model, error}."""
     import time
 
-    model = resolve_model("fast")
     t0 = time.time()
+    model = ""
     try:
+        model = resolve_model("fast")
         # _resolve_auth 在未配置任何凭证时会 raise(无 LLM_API_KEY/ANTHROPIC_API_KEY/OAuth)。
         # 放进 try 里, 让"未配置"返回优雅的 {ok:false, error:...} 而不是抛出 500。
         if _is_claude_code():
