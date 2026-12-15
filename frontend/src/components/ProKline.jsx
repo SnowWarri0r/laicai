@@ -752,11 +752,17 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
         depthRef.current = want
         if (bars.length <= barsRef.current.length) { exhaustedRef.current = true; return }
         const ts = chartRef.current?.timeScale()
-        // 按逻辑序号平移保持视窗(时间区间会把右侧留白截掉)
+        // 保持视窗宽度与右侧留白(时间区间会把留白截掉); 留白封顶, 防止初始视窗还没定型时
+        // 读到的超宽区间把一大片空白带过来
         const lr = ts?.getVisibleLogicalRange()
-        const added = bars.length - barsRef.current.length
+        const oldLast = barsRef.current.length - 1
         paint(bars)
-        if (lr) ts?.setVisibleLogicalRange({ from: lr.from + added, to: lr.to + added })
+        if (lr) {
+          const maxGap = marksRef.current?.length ? 9 : 4
+          const gap = Math.min(Math.max(lr.to - oldLast, 0), maxGap), width = lr.to - lr.from
+          const to = bars.length - 1 + gap
+          ts?.setVisibleLogicalRange({ from: to - width, to })
+        }
       }).catch(() => {}).finally(() => { moreBusyRef.current = false })
     } : null
 
@@ -896,7 +902,7 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
           onJumpDay: 席位页签里"最近的上榜日"按钮换一天看, 仍由这里持有 intraday。 */}
       {intraday && (
         <DayOverlay
-          day={intraday} code={code} actions={actions}
+          day={intraday} code={code} actions={actions} marks={marks}
           getBars={() => barsRef.current}
           onClose={() => { setIntraday(null); setHint(null) }}
           onJumpDay={setIntraday} />

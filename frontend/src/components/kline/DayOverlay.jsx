@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { fetchJSON } from '../../hooks/useApi'
 import SeatHistoryModal from '../SeatHistoryModal'
 import { MinuteChart } from './MinuteChart'
 import { fmt } from './shared'
+import { MARK_COLORS, MARK_NAMES } from './klineMarks'
 
 // 「点某根蜡烛 → 看那一天」的浮层。原来整块长在 ProKline 里: 13 个 state 有 8 个、
 // 6 个 effect 有 3 个、160 行 JSX 有 81 行都属于它 —— 画图和"看某一天"本是两件事,
@@ -13,7 +14,25 @@ import { fmt } from './shared'
 //
 // getBars 传函数不传数组: bars 在父组件是 ref(K线按需增量加载, 不进 state)。
 // 传函数就总能读到最新值, 不会因为 ref 身份不变而拿到旧数据。
-export function DayOverlay({ day, code, getBars, onClose, onJumpDay, actions = null }) {
+// 日K上的问答标注(价位线 / 价格带)搬到当日分时: 只取当天价格附近(高低各放 4%)的,
+// 远处的价位会把分时纵轴撑开、当天走势压成一条线。日K标注点只有日期没有时刻, 不搬。
+export function dayMinuteMarks(marks, bar) {
+  if (!marks?.length || !bar) return []
+  const lo = bar.low * 0.96, hi = bar.high * 1.04
+  const out = []
+  for (const k of marks) {
+    if (k.type === 'line' && k.price >= lo && k.price <= hi) {
+      out.push({ type: 'line', price: k.price, label: '', color: MARK_COLORS[k.role] || MARK_COLORS.ref,
+                 solid: k.role === 'buy' || k.role === 'sell', width: k.role === 'ref' ? 1 : 2,
+                 title: `${k.tag || ''}${MARK_NAMES[k.role] || ''}` })
+    } else if (k.type === 'zone' && k.hi >= lo && k.lo <= hi) {
+      out.push({ type: 'zone', lo: k.lo, hi: k.hi, from: null, to: null, label: k.tag || '' })
+    }
+  }
+  return out
+}
+
+export function DayOverlay({ day, code, getBars, onClose, onJumpDay, actions = null, marks = null }) {
   const [ovTab, setOvTab] = useState('分时')        // 浮层页签: 分时 | 龙虎榜
   const [tick, setTick] = useState(false)          // 分时: 逐笔精绘(还原分钟内秒级尖峰)
   const [minData, setMinData] = useState(null)
@@ -21,6 +40,8 @@ export function DayOverlay({ day, code, getBars, onClose, onJumpDay, actions = n
   const [lhb, setLhb] = useState(null)             // 该日席位明细(懒加载)
   const [seatQ, setSeatQ] = useState('')           // 点席位名 → 该席位历史弹窗
   const ovBodyRef = useRef(null)
+  const minMarks = useMemo(() => dayMinuteMarks(marks, (getBars?.() || []).find(b => b.time === day?.date)),
+    [marks, getBars, day?.date])
 
   // 浮层: 拉该日分钟数据; ESC 关闭; 龙虎榜页签懒加载
   useEffect(() => {
@@ -115,6 +136,7 @@ export function DayOverlay({ day, code, getBars, onClose, onJumpDay, actions = n
             {!minErr && !minData && <div className="text-center py-6 text-[11.5px] text-text-dim">分时加载中…</div>}
             {minData && (
               <MinuteChart points={minData.points} prevClose={adjPrev} actions={actions || []}
+                marks={minMarks}
                 day={minData.date || day.date} height="100%" tickMode={tick}
                 tz={/^US\./i.test(String(code)) ? 'America/New_York' : null} />
             )}

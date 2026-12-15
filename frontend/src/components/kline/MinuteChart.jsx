@@ -228,17 +228,23 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
     setOverlay({ plotRight, lines, zones, points })
   }, [])
 
-  // 标注变了: 重画价位线、关键点与覆盖层
-  useEffect(() => {
-    marksRef.current = marks
+  // 价位线: 标注变了重画; 建图时也补画一次(标注 effect 在建图 effect 之前跑, 那时还没有价格序列)
+  const drawMarkLines = useCallback(() => {
     const price = priceRef.current
     if (!price) return
     for (const pl of markLinesRef.current) { try { price.removePriceLine(pl) } catch { /* 已销毁 */ } }
-    markLinesRef.current = (marks || []).filter(k => k.type === 'line' && k.price > 0).map(k => price.createPriceLine({
-      price: k.price, color: MARK_LINE, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: '',
+    markLinesRef.current = (marksRef.current || []).filter(k => k.type === 'line' && k.price > 0).map(k => price.createPriceLine({
+      price: k.price, color: k.color || MARK_LINE, lineWidth: k.width || 1, lineStyle: k.solid ? LineStyle.Solid : LineStyle.Dashed,
+      axisLabelVisible: true, title: k.title || '',
     }))
-    drawMarkers(); layoutMarks()
-  }, [marks, drawMarkers, layoutMarks])
+  }, [])
+
+  // 标注变了: 重画价位线、关键点与覆盖层
+  useEffect(() => {
+    marksRef.current = marks
+    if (!priceRef.current) return
+    drawMarkLines(); drawMarkers(); layoutMarks()
+  }, [marks, drawMarkLines, drawMarkers, layoutMarks])
 
   // 建图(一次)
   useEffect(() => {
@@ -276,6 +282,7 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
     const vol = chart.addSeries(HistogramSeries, { priceScaleId: 'vol', priceLineVisible: false, lastValueVisible: false })
     vol.priceScale().applyOptions({ scaleMargins: { top: 0.80, bottom: 0 } })
     priceRef.current = price; avgRef.current = avg; volRef.current = vol
+    drawMarkLines()
 
     chart.subscribeCrosshairMove(param => {
       const t = param?.time
@@ -289,7 +296,7 @@ export function MinuteChart({ points, prevClose, actions = [], day, height = 410
     chart.timeScale().subscribeSizeChange(relayout)
 
     return () => { chart.remove(); chartRef.current = null; markersRef.current = null; markLinesRef.current = [] }
-  }, [layoutMarks])   // layoutMarks 是无依赖的稳定回调, 图只建一次
+  }, [layoutMarks, drawMarkLines])   // 两者都是无依赖的稳定回调, 图只建一次
 
   // 流水变了只重画买卖点
   useEffect(() => { actionsRef.current = actions; dayRef.current = day; tzRef.current = tz; drawMarkers() }, [actions, day, tz, drawMarkers])
