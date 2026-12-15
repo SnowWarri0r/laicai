@@ -6,7 +6,7 @@ title 是标的与事件, summary 是一句话结论(页面只显示这一句, b
 key 是去重键(检测器 + 标的 + 状态), 同一 key 只记一次; 状态变了就换 key 记新的。
 
 检测器:
-  books_drift  券商可用金额与 licai 记的现金对不上 → 提醒有成交还没同步。
+  books_drift  券商可用金额与 licai 记的现金对不上 → 提醒有成交还没同步。每天读成一次券商金额后当天复用。
                读券商可用金额的命令由本机 config.py 的 watch_cash_cmd 给(输出一个数); 它会被执行,
                所以只放在本机配置文件里, 不进数据库(导入备份能写 app_config)。对照的现金资产 id 由
                app_config.watch_cash_asset_id 给; 两者缺一不跑。命令失败(客户端没开)静默跳过。
@@ -44,6 +44,10 @@ from services.watch_health import Skip, alert, note
 
 _CST = ZoneInfo("Asia/Shanghai")
 CASH_TOL = 1.0          # 元; 券商与账本的现金差在这以内算对上
+CASH_TIMEOUT = 120      # 秒; 读取命令可能要在交易客户端里点开页面再导出
+CASH_TRIES = 3          # 每天最多真读几次(客户端没开不算); 读成一次当天就复用, 不再去动客户端
+CASH_ABSENT = 3         # 读取命令以这个退出码表示「客户端没开 / 主机连不上」, 属于常态跳过
+_cash_day: dict = {}
 
 TOOL_GET = {
     "name": "get_watch_findings",
@@ -133,27 +137,31 @@ async def list_findings(date: str | None = None, include_dismissed: bool = False
 
 # ---------------- 检测器 ----------------
 async def _broker_cash_read(cmd: str) -> tuple[float | None, str]:
-    """跑配置的命令读券商可用金额 → (金额, 读不到的原因)。命令非零退出时, 原因取它 stderr 的第一行
-    (读取脚本按情况写明: 找不到客户端进程 / 读不到窗口里的表 / 表里没有可用金额), 没写就报退出码。"""
+    return (await _broker_cash_run(cmd))[:2]
+
+
+async def _broker_cash_run(cmd: str) -> tuple[float | None, str, int | None]:
+    """跑配置的命令读券商可用金额 → (金额, 读不到的原因, 退出码)。命令非零退出时, 原因取它 stderr 的第一行
+    (读取脚本按情况写明: 客户端没开 / 导出失败 / 导出里没有可用金额), 没写就报退出码。"""
     p = None
     try:
         p = await asyncio.create_subprocess_exec(*shlex.split(cmd), stdout=asyncio.subprocess.PIPE,
                                                  stderr=asyncio.subprocess.PIPE)
-        out, err = await asyncio.wait_for(p.communicate(), timeout=30)
+        out, err = await asyncio.wait_for(p.communicate(), timeout=CASH_TIMEOUT)
     except asyncio.TimeoutError:
         if p and p.returncode is None:
             p.kill()
-        return None, "读取命令 30 秒没返回(客户端界面卡住或无响应)"
+        return None, f"读取命令 {CASH_TIMEOUT} 秒没返回(客户端界面卡住或无响应)", None
     except OSError as e:
-        return None, f"读取命令跑不起来: {e}"
+        return None, f"读取命令跑不起来: {e}", None
     if p.returncode != 0:
         why = next((ln.strip() for ln in err.decode(errors="replace").splitlines() if ln.strip()), "")
-        return None, why[:120] or f"读取命令退出码 {p.returncode}"
+        return None, why[:120] or f"读取命令退出码 {p.returncode}", p.returncode
     txt = out.decode(errors="replace").strip()
     try:
-        return float(txt.replace(",", "")), ""
+        return float(txt.replace(",", "")), "", 0
     except ValueError:
-        return None, f"读取命令输出的不是数字: {txt[:40]!r}"
+        return None, f"读取命令输出的不是数字: {txt[:40]!r}", 0
 
 
 async def _broker_cash(cmd: str) -> float | None:
@@ -181,12 +189,25 @@ async def check_books_drift() -> dict | None:
     asset = await get_external_asset(int(aid))
     if not asset:
         raise Skip(f"对照的现金资产 #{aid} 不存在")
-    broker, why = await _broker_cash_read(cmd)
-    if broker is None:
-        raise Skip(f"读不到券商可用金额: {why}")
     date = today()
+    c = _cash_day
+    if c.get("date") != date:
+        c.clear()
+        c.update(date=date, value=None, at="", tries=0, why="")
+    if c["value"] is None:
+        if c["tries"] >= CASH_TRIES:
+            raise Skip(f"今天试了 {c['tries']} 次都没读到券商可用金额: {c['why']}")
+        broker, why, code = await _broker_cash_run(cmd)
+        if broker is None:
+            if code == CASH_ABSENT:
+                raise Skip(f"读不到券商可用金额: {why}", expected=True)
+            c["tries"] += 1
+            c["why"] = why
+            raise Skip(f"读不到券商可用金额: {why}")
+        c.update(value=broker, at=now_cst().strftime("%H:%M"))
+    broker = c["value"]
     book = float(asset.get("manual_value") or 0)
-    note(f"券商 {broker:,.2f} / 账本 {book:,.2f}")
+    note(f"券商 {broker:,.2f}({c['at']} 读) / 账本 {book:,.2f}")
     f = drift_finding(broker, book, asset.get("name") or "现金", date)
     await resolve("books_drift", date, keep_key=f["key"] if f else "")
     if f:

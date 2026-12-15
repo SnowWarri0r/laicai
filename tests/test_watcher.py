@@ -545,3 +545,47 @@ def test_findings_for_agent_wrap_third_party_fields():
     a, b = for_agent(items)
     assert a["summary"].startswith("<<<") and "＜x＞" in a["summary"] and a["dig_result"].startswith("<<<")
     assert "notice_title" not in a["evidence"] and b["summary"] == "命中 2 项"
+
+
+def test_books_drift_reads_broker_once_per_day(db, monkeypatch):
+    asyncio.run(database.set_config("watch_cash_asset_id", "1"))
+    monkeypatch.setattr("config.config.watch_cash_cmd", "x", raising=False)
+    async def asset(_):
+        return {"name": "现金", "manual_value": 100.0}
+    monkeypatch.setattr("database.get_external_asset", asset)
+    w._cash_day.clear()
+    calls = []
+    results = iter([(None, "通达信交易端没开", 3), (None, "导出失败", 4), (100.5, "", 0)])
+
+    async def run(cmd):
+        calls.append(cmd)
+        return next(results)
+    monkeypatch.setattr(w, "_broker_cash_run", run)
+    with pytest.raises(w.Skip) as e:                                    # 客户端没开: 常态跳过, 不计次数
+        asyncio.run(w.check_books_drift())
+    assert e.value.expected and w._cash_day["tries"] == 0
+    with pytest.raises(w.Skip) as e:                                    # 真失败: 计次数, 算异常
+        asyncio.run(w.check_books_drift())
+    assert not e.value.expected and w._cash_day["tries"] == 1
+    assert asyncio.run(w.check_books_drift()) is None                  # 读到且对得上
+    assert asyncio.run(w.check_books_drift()) is None                  # 当天复用, 不再读
+    assert len(calls) == 3
+
+
+def test_books_drift_stops_after_daily_tries(db, monkeypatch):
+    asyncio.run(database.set_config("watch_cash_asset_id", "1"))
+    monkeypatch.setattr("config.config.watch_cash_cmd", "x", raising=False)
+    async def asset(_):
+        return {"name": "现金", "manual_value": 100.0}
+    monkeypatch.setattr("database.get_external_asset", asset)
+    w._cash_day.clear()
+    calls = []
+
+    async def run(cmd):
+        calls.append(cmd)
+        return None, "导出失败", 4
+    monkeypatch.setattr(w, "_broker_cash_run", run)
+    for _ in range(w.CASH_TRIES + 2):
+        with pytest.raises(w.Skip):
+            asyncio.run(w.check_books_drift())
+    assert len(calls) == w.CASH_TRIES
