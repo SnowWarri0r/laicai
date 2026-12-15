@@ -5,7 +5,7 @@ import ProKline from '../ProKline'
 import { MinuteChart } from '../kline/MinuteChart'
 import { openStock } from './stockOpener'
 import { parseMarks, looksLikeMarks } from '../kline/minuteMarks'
-import { parseKlineMarks, looksLikeKlineMarks, MARK_COLORS, MARK_NAMES } from '../kline/klineMarks'
+import { parseKlineMarks, prepareMarks, looksLikeKlineMarks, MARK_COLORS, MARK_NAMES } from '../kline/klineMarks'
 
 // 问答答案里的组件标记 → 就地渲染的真组件(可缩放/拖动/十字光标, 点开完整详情)。
 //   ⟦K线:600519⟧  ⟦K线:600519|60⟧        日K(可选天数)
@@ -82,9 +82,9 @@ function MarkLegend({ marks }) {
     <div className="px-2.5 py-1.5 border-t border-border-subtle flex flex-col gap-0.5 text-[11px] leading-snug">
       {items.map((k, i) => {
         const col = k.type === 'zone' ? '#c8a876' : (MARK_COLORS[k.role] || MARK_COLORS.ref)
-        const head = k.type === 'zone' ? `区间 ${k.lo}-${k.hi}`
+        const head = k.type === 'zone' ? `${k.tag} 区间 ${k.lo}-${k.hi}`
           : k.type === 'point' ? `${k.tag} ${k.date} ${k.price}`
-            : `${MARK_NAMES[k.role] || '价位'} ${k.price}`
+            : `${k.tag} ${MARK_NAMES[k.role] || '价位'} ${k.price}`
         return (
           <div key={i} className="flex gap-1.5 items-baseline">
             <span className="inline-block w-2.5 h-[3px] rounded-sm shrink-0 translate-y-[-2px]" style={{ background: col }} />
@@ -103,10 +103,11 @@ function KlineWidget({ code, days, markText = '' }) {
   const name = card?.stock_name || code
   const marks = useMemo(() => parseKlineMarks(markText), [markText])
   const title = marks.find(k => k.type === 'title')?.label
-  const draw = useMemo(() => marks.filter(k => k.type !== 'title'), [marks])
+  const cost = card?.cost_price || null
+  const draw = useMemo(() => prepareMarks(marks, cost), [marks, cost])
   return (
     <Frame title={`${name}(${code}) ${title || '日K'}`} code={code}>
-      <ProKline code={code} days={days} height={draw.length ? 440 : 300} cost={card?.cost_price || null}
+      <ProKline code={code} days={days} height={draw.length ? 440 : 300} cost={cost}
         actions={actions} marks={draw.length ? draw : null} />
       <MarkLegend marks={draw} />
     </Frame>

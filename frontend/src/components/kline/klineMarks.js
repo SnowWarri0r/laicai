@@ -44,9 +44,15 @@ export function parseKlineMarks(text) {
       out.push({ type: 'title', label: m[1].trim() })
     }
   }
-  // 标注点按日期先后编号 ① ② …, 图上与下方说明一一对应
-  out.filter(k => k.type === 'point').forEach((k, i) => { k.tag = String.fromCharCode(0x2460 + Math.min(i, 19)) })
   return out
+}
+
+// 去掉与成本价几乎重合的价位线(成本线本就自动画出), 其余标注按顺序编号 ① ② …,
+// 图上(价格轴标签 / 标注点)与下方说明一一对应
+export function prepareMarks(marks, cost) {
+  const out = marks.filter(k => k.type !== 'title' &&
+    !(k.type === 'line' && cost > 0 && Math.abs(k.price - cost) / cost < 0.004))
+  return out.map((k, i) => ({ ...k, tag: String.fromCharCode(0x2460 + Math.min(i, 19)) }))
 }
 
 // 组件标记里 | 后的某一段是不是日K标注

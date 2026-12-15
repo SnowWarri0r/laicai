@@ -272,6 +272,12 @@ export function MiniMarkdown({ text, sources }) {
   const renderInline = (t, kp) => renderInlineBase(t, kp, sources)
   const lines = stripUnknownTags(normalizeHtml(hideDanglingBold(hideDanglingMark(text)))).split('\n')
   const out = []
+  // 同一只票已有带标注的日K, 普通日K 就是重复图, 不再单独画
+  const marked = new Set()
+  for (const m of String(text || '').matchAll(WIDGET_RE)) {
+    const w = m[1] === 'K线' ? parseWidget(m[1], m[2]) : null
+    if (w?.markText) marked.add(w.code)
+  }
   let i = 0
   while (i < lines.length) {
     const t = lines[i].trim()
@@ -301,7 +307,11 @@ export function MiniMarkdown({ text, sources }) {
     if (widgets.length) {
       const rest = t.replace(WIDGET_RE, '').trim()
       if (rest) out.push(<div key={`${i}-t`} className="text-[12px] text-text-dim leading-relaxed">{renderInline(rest.replace(/^[-•*]\s+/, ''), i)}</div>)
-      widgets.forEach((m, k) => out.push(<AnswerWidget key={`${i}-w${k}-${m[0]}`} spec={parseWidget(m[1], m[2])} />))
+      widgets.forEach((m, k) => {
+        const spec = parseWidget(m[1], m[2])
+        if (spec.kind === 'K线' && !spec.markText && marked.has(spec.code)) return
+        out.push(<AnswerWidget key={`${i}-w${k}-${m[0]}`} spec={spec} />)
+      })
       i++
       continue
     }

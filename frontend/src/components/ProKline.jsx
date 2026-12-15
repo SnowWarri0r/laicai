@@ -107,7 +107,7 @@ function detectGaps(bars) {
 
 // lightweight-charts 自定义图元: 把缺口画成半透明盒子(衬在蜡烛之下)
 class GapPaneRenderer {
-  constructor(boxes) { this._boxes = boxes }
+  constructor(boxes, pts = []) { this._boxes = boxes; this._pts = pts }
   draw(target) {
     target.useBitmapCoordinateSpace(scope => {
       const ctx = scope.context, hr = scope.horizontalPixelRatio, vr = scope.verticalPixelRatio
@@ -124,6 +124,15 @@ class GapPaneRenderer {
           ctx.fillText(b.label, x + 4 * hr, y + 2 * vr)
         }
       }
+      for (const p of this._pts) {
+        if (p.x == null || p.y == null) continue
+        const x = p.x * hr, y = p.y * vr
+        ctx.beginPath(); ctx.arc(x, y, 4 * vr, 0, Math.PI * 2)
+        ctx.lineWidth = Math.max(1, 1.5 * vr); ctx.strokeStyle = p.color; ctx.stroke()
+        ctx.font = `${Math.round(11 * vr)}px ui-sans-serif, system-ui, sans-serif`
+        ctx.fillStyle = p.color; ctx.textBaseline = 'middle'
+        ctx.fillText(p.tag || '', x + 7 * hr, y)
+      }
     })
   }
 }
@@ -136,23 +145,30 @@ class GapPaneView {
       x1: ts.timeToCoordinate(g.t1), x2: ts.timeToCoordinate(g.t2),
       y1: series.priceToCoordinate(g.lo), y2: series.priceToCoordinate(g.hi), color: g.color,
     })) : []
+    // 问答标注点: 钉在那根K线的标注价上(小空心圈 + 编号)
+    const times = this._src.times || []
+    this._pts = (ts && series) ? this._src.points.map(k => {
+      const t = resolveMarkDate(k.date, times)
+      return t ? { x: ts.timeToCoordinate(t), y: series.priceToCoordinate(k.price), tag: k.tag,
+                   color: MARK_COLORS[k.role] || MARK_COLORS.watch } : null
+    }).filter(Boolean) : []
     // 问答标注的价格带: 横贯整个可见区
     if (ts && series) for (const z of this._src.zones) {
       this._boxes.push({ x1: 0, x2: ts.width(), y1: series.priceToCoordinate(z.lo), y2: series.priceToCoordinate(z.hi),
-                         color: 'rgba(200,168,118,0.13)', label: z.label, textColor: '#c8a876' })
+                         color: 'rgba(200,168,118,0.13)', label: `${z.tag || ''} ${z.label || ''}`.trim(), textColor: '#c8a876' })
     }
   }
-  renderer() { return new GapPaneRenderer(this._boxes) }
+  renderer() { return new GapPaneRenderer(this._boxes, this._pts) }
   zOrder() { return 'bottom' }
 }
 class GapPrimitive {
-  constructor() { this.gaps = []; this.zones = []; this.chart = null; this.series = null; this._view = new GapPaneView(this) }
+  constructor() { this.gaps = []; this.zones = []; this.points = []; this.chart = null; this.series = null; this._view = new GapPaneView(this) }
   attached(p) { this.chart = p.chart; this.series = p.series; this._req = p.requestUpdate }
   detached() { this.chart = null; this.series = null }
   updateAllViews() { this._view.update() }
   paneViews() { return [this._view] }
   setGaps(gaps) { this.gaps = gaps; this._req?.() }
-  setZones(zones) { this.zones = zones; this._req?.() }
+  setZones(zones, points = [], times = []) { this.zones = zones; this.points = points; this.times = times; this._req?.() }
 }
 
 // 买卖点"价位圆点 + 虚线连回成交价": lightweight-charts 的 marker 只有 above/below/inBar
@@ -339,10 +355,10 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
       markLinesRef.current.push(candle.createPriceLine({
         price: k.price, color: MARK_COLORS[k.role] || MARK_COLORS.ref, lineWidth: k.role === 'ref' ? 1 : 2,
         lineStyle: k.role === 'buy' || k.role === 'sell' ? LineStyle.Solid : LineStyle.Dashed,
-        axisLabelVisible: true, title: MARK_NAMES[k.role] || '',
+        axisLabelVisible: true, title: k.tag || MARK_NAMES[k.role] || '',
       }))
     }
-    seriesRef.current?.gapPrim?.setZones(mk.filter(k => k.type === 'zone'))
+    seriesRef.current?.gapPrim?.setZones(mk.filter(k => k.type === 'zone'), mk.filter(k => k.type === 'point'), bars.map(b => b.time))
     const c = costRef.current
     if (c != null && c > 0) {
       costLineRef.current = candle.createPriceLine({
@@ -370,17 +386,6 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
       shape: g.isBuy ? 'arrowUp' : 'arrowDown',
       text: (g.isBuy ? 'B' : 'S') + (g.n > 1 ? String(g.n) : ''),
     }))
-    const times = bars.map(b => b.time)
-    for (const k of mk) {
-      if (k.type !== 'point') continue
-      const t = resolveMarkDate(k.date, times)
-      if (!t) continue
-      const bar = barByTime.get(t)
-      const above = k.price >= (bar.high + bar.low) / 2
-      markers.push({ time: t, position: above ? 'aboveBar' : 'belowBar', color: MARK_COLORS[k.role] || MARK_COLORS.watch,
-                     shape: 'circle', text: k.tag || '' })
-    }
-    markers.sort((x, y) => (x.time < y.time ? -1 : x.time > y.time ? 1 : 0))
     if (!markersRef.current) markersRef.current = createSeriesMarkers(candle, markers)
     else markersRef.current.setMarkers(markers)
     // 圆点钉在该日成交均价 + 虚线连到影线外的箭头(补 marker 只有箭头这层缺失)
@@ -713,7 +718,7 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
       // 昨收线: 最新一根的前一日收盘 → 一眼看出今天这根(哪怕收红阳线)是否还在昨收下方
       if (prevCloseLineRef.current) { candle.removePriceLine(prevCloseLineRef.current); prevCloseLineRef.current = null }
       const prevClose = bars.length >= 2 ? bars[bars.length - 2].close : null
-      if (prevClose != null) {
+      if (prevClose != null && !(marksRef.current || []).length) {
         prevCloseLineRef.current = candle.createPriceLine({
           price: prevClose, color: PREV_CLOSE_COLOR, lineWidth: 1, lineStyle: LineStyle.Dashed,
           axisLabelVisible: true, title: '昨收',
@@ -747,9 +752,11 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
         depthRef.current = want
         if (bars.length <= barsRef.current.length) { exhaustedRef.current = true; return }
         const ts = chartRef.current?.timeScale()
-        const vr = ts?.getVisibleRange()
+        // 按逻辑序号平移保持视窗(时间区间会把右侧留白截掉)
+        const lr = ts?.getVisibleLogicalRange()
+        const added = bars.length - barsRef.current.length
         paint(bars)
-        if (vr) ts?.setVisibleRange(vr)
+        if (lr) ts?.setVisibleLogicalRange({ from: lr.from + added, to: lr.to + added })
       }).catch(() => {}).finally(() => { moreBusyRef.current = false })
     } : null
 
@@ -762,7 +769,10 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
         const b = barsRef.current
         // 初始视窗只看最近约70根, 更早往左拖/缩放就有(fitContent 会全塞进屏幕看不清近期)
         const ts = chartRef.current?.timeScale()
-        if (b.length > 80) ts?.setVisibleLogicalRange({ from: b.length - 70, to: b.length + 3 })
+        // 有标注时右侧多留几格: 价位线的编号牌画在图内右缘, 别压住最新几根K线
+        const pad = marksRef.current?.length ? 9 : 3
+        if (b.length > 80) ts?.setVisibleLogicalRange({ from: b.length - 70, to: b.length + pad })
+        else if (pad > 3) ts?.setVisibleLogicalRange({ from: 0, to: b.length + pad })
         else ts?.fitContent()
         // 从龙虎榜榜单点进来直接弹席位浮层(仅日K)
         if (isDay && lhbDate) {
