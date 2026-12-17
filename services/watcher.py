@@ -33,6 +33,8 @@ key 是去重键(检测器 + 标的 + 状态), 同一 key 只记一次; 状态�
   key_monitor  A 股持仓与观察池在交易所重点监控名单里(扩展数据源 key_monitors 能力, 没接就跳过): 每个监控期记一条,
                剩 ≤ KM_ENDING_DAYS 个交易日再记一条到期。
   etf_burst    几只宽基 ETF 的 5 分钟成交额合计达到前 10 日同时段均值 RATIO 倍(services.etf_burst), 9:40~14:57 每分钟看。
+  market_ebb   全市场情绪退潮帧差(services.market_ebb): 9:35~14:55 每 5 分钟拍一帧跌停 / 炸板率 / 昨日连板股大跌家数,
+               与 15 分钟前比, 跌停增 ≥ DT_JUMP、炸板率升 ≥ ZBL_JUMP 个百分点或高标大跌新增 ≥ CRASH_JUMP 家各记一条(每项每半小时至多一条)。
 新记下的发现交给 watch_dig 判断要不要派子 agent 查原因, 查到补充挂在那条发现下(dig_status / dig_result)。
 每次运行由 watch_health 记一笔; 检测器跳过时 raise Skip(原因), 页面与 agent 据此区分「没事」「跳过」「出错」。
 """
@@ -57,7 +59,7 @@ _cash_day: dict = {}
 TOOL_GET = {
     "name": "get_watch_findings",
     "description": "取盯盘员记下的发现: 持仓与观察池的排雷命中、收盘事件、临近解禁, 基金估值与净值偏差大、基金净值跌幅超出常见范围, "
-                   "账本与券商对不上、持仓与观察池的重要公告(读过原文的才列出)、持仓盘中冲高后跌破分时均价线、预约任务的结果等, 每条带事实、历史同类统计与数据截至日; "
+                   "账本与券商对不上、持仓与观察池的重要公告(读过原文的才列出)、持仓盘中冲高后跌破分时均价线、宽基 ETF 盘中爆量与全市场情绪退潮(跌停 / 炸板率 / 昨日连板股大跌短时骤增)、预约任务的结果等, 每条带事实、历史同类统计与数据截至日; "
                    "观察池的发现标题以「观察池」开头; dig_result 非空的是盯盘员事后派子 agent 查到的成因; "
                    "health_problems 是盯盘员自检发现的运行异常(检测器出错、该跑没跑、当日数据没生成), 非空时如实告诉用户哪些检查今天没做成。用户问'我持仓/自选有什么要注意的/盯盘员说了什么/盯盘员正常吗/账对上了吗'时用。date 留空=今天。",
     "input_schema": {"type": "object", "properties": {"date": {"type": "string", "description": "YYYY-MM-DD"}}},
@@ -1022,9 +1024,50 @@ async def check_etf_burst() -> list[dict]:
     return await record([etf_burst_finding(e, date) for e in eps], date) if eps else []
 
 
+_EBB_TEXT = {
+    "dt": ("跌停家数 15 分钟内扩大", lambda e: f"{e['from']}~{e['to']} 跌停由 {e['prev']} 家增至 {e['cur']} 家(+{e['delta']})"),
+    "zbl": ("炸板率 15 分钟内骤升", lambda e: f"{e['from']}~{e['to']} 炸板率由 {e['prev']:.0f}% 升至 {e['cur']:.0f}%(+{e['delta']:.0f} 个百分点, 现涨停 {e['zt']} 家、炸板 {e['zb']} 家)"),
+    "crash": ("昨日连板股盘中大跌", lambda e: f"{e['from']}~{e['to']} 昨日 2 连板以上的股票新增 {e['delta']} 家盘中跌超 7%(今天累计 {e['cur']} 家)"),
+}
+_EBB_RATE = {"dt": "1.2", "zbl": "1.3", "crash": "1.4"}
+
+
+def market_ebb_finding(e: dict, date: str) -> dict:
+    """market_ebb 的一个帧差事件 → 发现(市场层面, 不挂个股)。"""
+    title, fmt = _EBB_TEXT[e["kind"]]
+    summary = fmt(e)
+    h, m = map(int, e["to"].split(":"))
+    bucket = f"{h:02d}:{0 if m < 30 else 30:02d}"
+    names = e.get("names") or []
+    body = (f"{summary}。" + (f"新增的有: {'、'.join(names[:8])}。" if names else "")
+            + "口径为东财涨停 / 炸板 / 跌停 / 昨日涨停池, 不含 ST、北交所与新股; "
+            f"按 2024 年下半年起全市场 5 分钟线还原, 这一档平均每月约 {_EBB_RATE[e['kind']]} 天出现。只陈述盘面变化, 不推断后市。")
+    return {"key": f"market_ebb::{date}::{e['kind']}::{bucket}", "detector": "market_ebb", "code": "", "name": "全市场",
+            "level": "info", "title": title, "summary": summary, "body": body,
+            "evidence": {k: v for k, v in e.items() if k != "names"} | ({"names": names[:12]} if names else {})}
+
+
+async def check_market_ebb() -> list[dict]:
+    from services import market_ebb as me
+    n = now_cst()
+    t = n.hour * 60 + n.minute
+    if t % 5:
+        return []
+    date = today()
+    frame = await me.snapshot(date, t)
+    if frame is None:
+        raise Skip("拿不到东财涨停池系数据")
+    evs = me.window_events(date, frame)
+    rate = me.zbl(frame)
+    note(f"跌停 {frame['dt']} 家, 涨停 {frame['zt']} 炸板 {frame['zb']}"
+         + (f"(炸板率 {rate:.0f}%)" if rate is not None else "") + f", 昨日连板股大跌累计 {frame['crash_n']} 家"
+         + (f"; 触发 {len(evs)} 项" if evs else ""))
+    return await record([market_ebb_finding(e, date) for e in evs], date) if evs else []
+
+
 async def intraday_loop():
     """盘中检测要及时, 不跟 watcher_loop 的 10 分钟节奏, 交易日每分钟一次: 冲高后跌破均价线 10:00~15:00,
-    宽基 ETF 盘中爆量 9:40~14:57。"""
+    宽基 ETF 盘中爆量 9:40~14:57, 情绪退潮帧差 9:35~14:55(每 5 分钟拍一帧)。新记下的照样交给深挖判定。"""
     from services.market_data import _is_a_share_trading_day
     from services import watch_health
     while True:
@@ -1033,7 +1076,9 @@ async def intraday_loop():
             t = n.hour * 60 + n.minute
             for det, _label, lo, hi, any_day, fn in SCHEDULE:
                 if det in FAST and lo <= t <= hi and (any_day or _is_a_share_trading_day(n.date())):
-                    await watch_health.run_tracked(det, fn)
+                    fresh = await watch_health.run_tracked(det, fn)
+                    if isinstance(fresh, list) and fresh:
+                        asyncio.create_task(_dig(fresh))
         except Exception as e:  # noqa: BLE001
             print(f"[watcher] 盘中循环出错: {e}")
         await asyncio.sleep(60)
@@ -1052,8 +1097,9 @@ SCHEDULE = (
     ("notice", "公告", 480, 1380, True, check_notices),
     ("vwap_break", "冲高后跌破均价线", 600, 900, False, check_vwap_breaks),
     ("etf_burst", "宽基 ETF 盘中爆量", 580, 897, False, check_etf_burst),
+    ("market_ebb", "情绪退潮帧差", 575, 895, False, check_market_ebb),
 )
-FAST = ("vwap_break", "etf_burst")              # 由 intraday_loop 每分钟跑, watcher_loop 跳过
+FAST = ("vwap_break", "etf_burst", "market_ebb")              # 由 intraday_loop 每分钟跑, watcher_loop 跳过
 
 
 async def watcher_loop():

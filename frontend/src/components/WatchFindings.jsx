@@ -8,7 +8,7 @@ import { MiniMarkdown } from './askShared'
 const OUTCOME = { ok: '跑成', skipped: '跳过', error: '出错' }
 const TAG = {
   fresh_buy: '新买入', risk_hits: '排雷', tail_pull: '尾盘', sealed_close: '封板', unlock_soon: '解禁',
-  fund_est_miss: '基金估值', fund_drop: '基金跌幅', books_drift: '对账', redline: '异动红线', etf_burst: 'ETF爆量', key_monitor: '重点监控', scheduled: '预约', notice: '公告', vwap_break: '均价线',
+  fund_est_miss: '基金估值', fund_drop: '基金跌幅', books_drift: '对账', redline: '异动红线', etf_burst: 'ETF爆量', market_ebb: '情绪退潮', key_monitor: '重点监控', scheduled: '预约', notice: '公告', vwap_break: '均价线',
 }
 const SEEN_KEY = 'watch_seen_ids'
 const hhmm = (iso) => (iso ? iso.slice(5, 16).replace('T', ' ') : '—')

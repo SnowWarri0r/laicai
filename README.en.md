@@ -415,6 +415,7 @@ The watcher is the proactive layer: detectors run in the background, findings ar
 | VWAP break | A holding rallies above intraday VWAP, then breaks below and stays there | Every minute 10:00–15:00 |
 | Severe-move red line | Using the index's actual move today, a holding has triggered a severe abnormal move or is within 3% of the threshold | 14:30–14:57 |
 | Broad ETF volume burst | Combined 5-minute turnover of several large CSI 300 / CSI 500 / CSI 1000 ETFs reaches 8× the same slot's 10-day average (calibrated on tick data since 2018; about once a month since 2024); states the fact only | Every minute 9:40–14:57 |
+| Sentiment ebb | Every 5 minutes, counts market-wide limit-down stocks, the failed-limit-up rate, and stocks that were on a 2+ day limit-up streak yesterday and have fallen more than 7% today (excluding ST, Beijing exchange and new listings). Compared with 15 minutes earlier, a rise of ≥ 15 limit-downs, ≥ 20 points in the failed rate, or ≥ 3 new such drops each records one finding. Thresholds are calibrated on market-wide 5-minute bars since mid-2024, about once a month each; states the change only | Every 5 minutes 9:35–14:55 |
 | Exchange key monitoring | A holding or watchlist stock is on the exchange's key-monitoring list, with dates and the change since monitoring began; another note near expiry (needs an [extension data source](#extension-data-sources-provider)) | Trading days |
 | Lock-up expiry | Expiry within 5 trading days covering ≥ 5% of free float | Trading days |
 | Fund estimate miss | Published NAV deviates from the regression estimate by more than 3× the fund's historical error | Daily 9:00–23:00 |
@@ -662,6 +663,7 @@ licai/
 │   ├── abnormal_move       # abnormal-move deviation
 │   ├── topbottom           # top-bottom line position
 │   ├── etf_burst           # broad ETF intraday volume burst
+│   ├── market_ebb          # intraday sentiment-ebb frame deltas
 │   ├── key_monitor         # exchange key-monitoring list
 │   ├── rule_library        # trading rule library (incl. my rules, external research)
 │   ├── panic_index         # panic-exit index

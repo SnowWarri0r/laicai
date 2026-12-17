@@ -18,7 +18,7 @@ import re
 from database import get_db
 from services import agent_tasks
 
-DIGGABLE = ("risk_hits", "fund_est_miss", "fund_drop", "unlock_soon", "tail_pull", "sealed_close", "notice", "etf_burst")
+DIGGABLE = ("risk_hits", "fund_est_miss", "fund_drop", "unlock_soon", "tail_pull", "sealed_close", "notice", "etf_burst", "market_ebb")
 DAILY_CAP = 4
 NOTICE_CAP = 8           # 公告单独计数: 公告是「读出实质内容才出声」, 上限挤占会让其余提醒查不了
 QUIET = ("notice",)      # 这些检测器的发现只在读出补充后才显示(watcher.list_findings)
@@ -26,6 +26,7 @@ CAP_SKIP = "超出每日上限"
 _WAIT_S = 15 * 60
 
 _HINTS = {
+    "market_ebb": "查这段时间盘面变了什么: 跌停与大跌集中在哪些行业和题材(get_market_sentiment 的涨停质量与扩展源跳水榜)、昨日高标的分时、同一时段的新闻和政策消息(get_news), 说明这次变化是集中在某条主线还是全面扩散; 找不到对应事件就如实说明。",
     "etf_burst": "查放量时段前后的市场变化: 指数分时与涨跌、同一时段的新闻和政策消息(get_news)、权重板块与成交额最大的个股, 说明放量对应的是急跌、急拉还是某条消息; 找不到对应事件就如实说明。",
     "risk_hits": "逐项说明各排雷标记为什么命中: 查近 20 日走势与量能(get_trend)、近 10 天龙虎榜席位、近期公告"
                  "(定增、减持、问询、业绩预告), 判断命中来自一次性事件还是持续的趋势。",
@@ -67,7 +68,8 @@ def brief_for(f: dict, text: str = "") -> str:
         except ValueError:
             ev = {}
     who = (f"{f.get('name') or ''}({f['code']})" if f.get("code")
-           else "大盘与宽基 ETF(提醒里列出的几只)" if f.get("detector") == "etf_burst" else "提醒里列出的基金")
+           else "大盘与宽基 ETF(提醒里列出的几只)" if f.get("detector") == "etf_burst"
+           else "全市场涨跌停与昨日连板股" if f.get("detector") == "market_ebb" else "提醒里列出的基金")
     if f.get("detector") == "notice":           # 公告标题也是第三方文本: 拿出证据, 与正文一起进资料块
         title = ev.pop("notice_title", "") or f.get("summary") or ""
         text = f"公告标题: {title}\n{text}" if (title or text) else ""
