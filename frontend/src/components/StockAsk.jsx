@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { fetchJSON } from '../hooks/useApi'
 import AskInput from './ask/AskInput'
 import { MiniMarkdown, DraftAnswer, draftText, sharedPrefix, markFailed, SourcesBlock, EvidenceStrip, ToolCallStrip, startRun, followRun, liveRuns, cancelRun,
@@ -6,6 +6,8 @@ import { MiniMarkdown, DraftAnswer, draftText, sharedPrefix, markFailed, Sources
 import { TaskStrip, TaskCard, InterjectList } from './AgentTasks'
 import { lastTurn, newTurn, turnsFromMessages, histForAgent, interject, withdrawFrom, handleInterjectEv, useSessionTasks, mergeEvidence } from './askTurns'
 import ImageZoom from './ImageZoom'
+import { PresetPopover, SlashMenu } from './ask/PresetPopover'
+import { slashMatches, selectionFor } from './ask/presets'
 
 // 能力展示型推荐问题 (page 模式空态用), 覆盖 市场风格/资金主线/政策/基本面/同行/筹码
 const MARKET_SUGGESTIONS = [
@@ -28,6 +30,18 @@ export default function StockAsk({ page = false }) {
   const [holdings, setHoldings] = useState([])
   const [sessions, setSessions] = useState([])      // 历史会话列表
   const [showHist, setShowHist] = useState(false)   // 历史抽屉开关
+  const [favorites, setFavorites] = useState([])    // 收藏的常用问题(存服务端)
+  const [showPresets, setShowPresets] = useState(false)
+  const [slashAt, setSlashAt] = useState(0)          // 斜杠指令菜单里当前高亮的一项
+  const inputRef = useRef(null)
+  const pendingSel = useRef(null)                    // 填入常用问题后要选中的范围, 渲染完再设
+  useLayoutEffect(() => {
+    const ta = inputRef.current, sel = pendingSel.current
+    if (!ta || !sel) return
+    pendingSel.current = null
+    ta.focus()
+    ta.setSelectionRange(sel[0], sel[1])
+  }, [q])
   const [copied, setCopied] = useState(false)
   const [pendImgs, setPendImgs] = useState([])      // 待发送图片(data URL), 随下条问题一起发
   const fileRef = useRef(null)
@@ -46,6 +60,7 @@ export default function StockAsk({ page = false }) {
       // 只留当前在持(shares>0); 已清仓的票不该出现在"我的持仓"快捷入口
       setHoldings(hs.filter(h => (h.stock_name || h.stock_code) && Number(h.shares) > 0).slice(0, 8))
     }).catch(() => {})
+    fetchJSON('/api/ask/favorites').then(d => setFavorites(d.favorites || [])).catch(() => {})
     if (PAGE.run) attach(PAGE.run.id, PAGE.run.cursor)          // 切回来: 接着跟看
     else if (!PAGE.history.length) reattachOrphan()             // 刷新过: 去服务端把还在跑的捞回来
     return () => {
@@ -259,6 +274,31 @@ export default function StockAsk({ page = false }) {
     else handleInterjectEv(ev, patchLast, (nxt) => { PAGE.nextRun = nxt })
   }
 
+  const toggleFav = async (text) => {
+    const next = favorites.includes(text) ? favorites.filter(f => f !== text) : [...favorites, text]
+    setFavorites(next)
+    try { setFavorites((await fetchJSON('/api/ask/favorites', { method: 'PUT', body: JSON.stringify({ favorites: next }) })).favorites || next) } catch {}
+  }
+  const pick = (text) => { setShowPresets(false); setSlashAt(0); pendingSel.current = selectionFor(text); setQ(text) }
+  const slash = slashMatches(q, favorites)
+  // 斜杠指令菜单开着时, 上下键选择、Enter/Tab 填入、Esc 清掉斜杠
+  const onKey = (e) => {
+    if (!slash || e.nativeEvent.isComposing) return false
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const n = Math.max(slash.length, 1)
+      setSlashAt(i => (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n)
+      return true
+    }
+    if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && slash.length) {
+      e.preventDefault()
+      pick(slash[Math.min(slashAt, slash.length - 1)].text)
+      return true
+    }
+    if (e.key === 'Escape') { e.preventDefault(); setQ(''); return true }
+    return false
+  }
+
   // 这一轮在跑时发的话进它的收件箱, agent 做完当前这一步就会读到; 投不进(这一轮已收尾)就开新一轮
   const send = async (question) => {
     const text = (question ?? q).trim()
@@ -426,7 +466,12 @@ export default function StockAsk({ page = false }) {
           ))}
         </div>
       )}
-      <div className="flex items-end gap-2 shrink-0">
+      <div className="relative flex items-end gap-2 shrink-0">
+        {slash && <SlashMenu items={slash} active={Math.min(slashAt, Math.max(slash.length - 1, 0))} onPick={pick} />}
+        {showPresets && !slash && (
+          <PresetPopover favorites={favorites} onToggleFav={toggleFav} onPick={pick} current={q}
+            onClose={() => setShowPresets(false)} />
+        )}
         <input ref={fileRef} type="file" accept="image/*" multiple className="hidden"
           onChange={e => { addImages(e.target.files); e.target.value = '' }} />
         <button onClick={() => fileRef.current?.click()} disabled={loading} title="发图给 AI 看(截图/K线/持仓)"
@@ -435,7 +480,11 @@ export default function StockAsk({ page = false }) {
             <rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9" r="1.5" /><path d="M21 16l-5-5L5 20" />
           </svg>
         </button>
-        <AskInput value={q} onChange={setQ} onSubmit={() => send()} onPaste={onPaste}
+        <button onClick={() => setShowPresets(o => !o)} title="常用问题与收藏(也可在输入框里打 /)"
+          className={`text-[11.5px] px-2.5 py-2 rounded-lg border shrink-0 ${showPresets ? 'bg-accent/15 border-accent/40 text-accent' : 'bg-surface-3 border-border text-text-dim hover:text-text hover:border-accent/40'}`}>
+          常用
+        </button>
+        <AskInput value={q} onChange={v => { setQ(v); setSlashAt(0) }} onSubmit={() => send()} onPaste={onPaste} inputRef={inputRef} onKey={onKey}
           placeholder={loading ? '补充或追问: 它做完当前这一步就会看到' : '例: 这周市场什么风格 / 金钼股份为什么涨 / 也可贴图问'} />
         <button onClick={() => send()} disabled={loading ? !q.trim() : (!q.trim() && !pendImgs.length)}
           className="text-[12px] px-3.5 py-2 rounded-lg bg-accent/20 text-accent border border-accent/40 hover:bg-accent/30 disabled:opacity-40 disabled:cursor-not-allowed">
@@ -449,7 +498,7 @@ export default function StockAsk({ page = false }) {
         )}
       </div>
       <div className="text-[10px] text-text-muted pt-2.5 mt-2 border-t border-border-subtle">
-        Enter 发送 · Shift+Enter 换行 · Agent 自取行情/走势/新闻/大盘情绪后客观解读 · 可发图(截图/K线/持仓)让它看 · 纯解读不构成任何买卖建议
+        Enter 发送 · Shift+Enter 换行 · 打 / 调出常用问题 · Agent 自取行情/走势/新闻/大盘情绪后客观解读 · 可发图(截图/K线/持仓)让它看 · 纯解读不构成任何买卖建议
         {loading && ' · 这一轮跑在后台, 切页/关页都不打断, 答完自动进历史; 跑的时候可以接着补充'}
       </div>
     </div>

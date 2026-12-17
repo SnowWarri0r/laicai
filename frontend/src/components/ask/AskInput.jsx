@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 
 // 问答输入框: 自动换行、随内容长高(带高度过渡动画), 最多长到 maxRows 行(且不超过视口高度的 25%), 再多在框内滚动。
-// Enter 发送, Shift+Enter 换行; 输入法组字时的 Enter 只是选字, 不发送。
+// Enter 发送, Shift+Enter 换行; 输入法组字时的 Enter 只是选字, 不发送。onKey 返回 true 时按键由调用方处理。
 //
 // 高度用一个隐藏的「镜像」元素量: 镜像与输入框同宽同字号同内边距, 放入同样的文字,
 // 量出的高度就是目标高度。直接把 textarea 设成 auto 再读 scrollHeight 会让高度先塌一下,
 // 过渡动画就没了; 用镜像量, textarea 的高度只在两个确定值之间变化, 才能平滑过渡。
-export default function AskInput({ value, onChange, onSubmit, onPaste, placeholder, autoFocus, maxRows = 5, disabled }) {
-  const taRef = useRef(null)
+export default function AskInput({ value, onChange, onSubmit, onPaste, placeholder, autoFocus, maxRows = 5, disabled, inputRef, onKey }) {
+  const ownRef = useRef(null)
+  const taRef = inputRef || ownRef
   const mirrorRef = useRef(null)
   const [h, setH] = useState(null)
 
@@ -27,7 +28,7 @@ export default function AskInput({ value, onChange, onSubmit, onPaste, placehold
     const ro = new ResizeObserver(measure)
     ro.observe(ta)
     return () => ro.disconnect()
-  }, [value, maxRows])
+  }, [value, maxRows, taRef])
 
   const cls = 'text-[12px] leading-[18px] px-3 py-[7px]'
   return (
@@ -37,6 +38,7 @@ export default function AskInput({ value, onChange, onSubmit, onPaste, placehold
       <textarea ref={taRef} rows={1} value={value} autoFocus={autoFocus} disabled={disabled}
         onChange={e => onChange(e.target.value)} onPaste={onPaste}
         onKeyDown={e => {
+          if (onKey && onKey(e)) return      // 调用方接管了这个按键(如斜杠指令菜单的上下选择)
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
             e.preventDefault()
             onSubmit()

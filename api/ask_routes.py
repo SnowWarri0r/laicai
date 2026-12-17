@@ -220,6 +220,44 @@ async def cancel_task(task_id: int):
     return {"cancelled": await agent_tasks.cancel_any(task_id)}
 
 
+# --- 常用问题收藏 ---
+
+FAV_KEY = "ask_favorites"
+FAV_MAX = 30
+FAV_LEN = 200
+
+
+def clean_favorites(raw) -> list[str]:
+    """去空、去重(保序)、截断, 最多 FAV_MAX 条。"""
+    out: list[str] = []
+    for x in raw if isinstance(raw, list) else []:
+        t = re.sub(r"\s+", " ", str(x or "")).strip()[:FAV_LEN]
+        if t and t not in out:
+            out.append(t)
+    return out[:FAV_MAX]
+
+
+class FavoritesBody(BaseModel):
+    favorites: List[str]
+
+
+@router.get("/favorites")
+async def get_favorites():
+    from database import get_config
+    try:
+        return {"favorites": clean_favorites(_json.loads(await get_config(FAV_KEY) or "[]"))}
+    except ValueError:
+        return {"favorites": []}
+
+
+@router.put("/favorites")
+async def put_favorites(body: FavoritesBody):
+    from database import set_config
+    favs = clean_favorites(body.favorites)
+    await set_config(FAV_KEY, _json.dumps(favs, ensure_ascii=False))
+    return {"favorites": favs}
+
+
 # --- 会话历史 ---
 
 @router.post("/messages")
