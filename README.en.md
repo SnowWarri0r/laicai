@@ -372,6 +372,7 @@ About 50 base tools; [Knowledge Planet](#knowledge-planet) adds 3, the [trading 
 
 - Price and volume are the primary evidence; money-flow data is supporting evidence, and divergence is stated explicitly.
 - Key numbers carry a source tier: `[实测]` local tools, `[联网]` web results with clickable source markers, `[待核实]` unverified; Knowledge Planet content is tagged `[星球观点]`, handbook rules `[手册观点]`, and rule-library content `[规则库]` / `[规则库原文]`; none is used as numeric evidence.
+- An "依据" strip under each answer lists the data tools the answer used: which stock, the data date, and whether it is measured data, a rule, or an opinion; data older than the last closed trading day is marked stale, and failed fetches are marked separately.
 - Recent events are kept apart from background; on non-trading days data is anchored to the latest trading day.
 - US pre-market, after-hours and regular-session prices are reported separately.
 - Output is objective information only, with no buy, sell, position-size or price-target advice.
@@ -640,6 +641,7 @@ licai/
 │   ├── ask_recall          # past Q&A recall
 │   ├── memory_dream        # nightly memory consolidation
 │   ├── stock_notes         # per-stock notes
+│   ├── ask_evidence        # evidence strip under answers
 │   ├── note_checks         # structured conditions on note conclusions
 │   ├── watcher             # watcher detectors
 │   ├── watch_dig           # watcher follow-up digging

@@ -167,3 +167,15 @@ def test_overload_retry_withdraws_partial_draft(quiet, monkeypatch):
     with mock.patch.object(sa._llm, "call_claude_messages", side_effect=fake):
         kinds = [e["type"] for e in _drain(sa.ask_stock_stream("茅台怎么了"))]
     assert kinds[:3] == ["draft", "draft_reset", "step"] and kinds[-2:] == ["answer", "done"]
+
+
+def test_tool_round_emits_evidence(quiet):
+    tool = {"content": [{"type": "tool_use", "id": "t", "name": "get_quote", "input": {"code": "600519"}},
+                        {"type": "tool_use", "id": "u", "name": "calc", "input": {"expr": "1+1"}}],
+            "stop_reason": "tool_use"}
+    final = {"content": [{"type": "text", "text": "结论"}], "stop_reason": "end_turn"}
+    with mock.patch.object(sa._llm, "call_claude_messages", side_effect=_fake_llm([([], tool), (["结论"], final)])):
+        evs = _drain(sa.ask_stock_stream("茅台怎么了"))
+    ev = [e for e in evs if e["type"] == "evidence"]
+    assert len(ev) == 1 and [i["tool"] for i in ev[0]["items"]] == ["get_quote"]
+    assert ev[0]["items"][0]["entity"] == "600519" and ev[0]["items"][0]["tier"] == "fact"

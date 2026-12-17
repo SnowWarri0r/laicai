@@ -115,6 +115,7 @@ async def _drive(run: Run, events) -> None:
     steps: list = []
     charts: list = []
     entities: list = []
+    evidence: list = []
     cancelled = False
     agent_ctx.run.set({"run_id": run.id, "session_id": run.session_id, "take_inbox": run.take_inbox, "spawned": 0})
     try:
@@ -137,6 +138,9 @@ async def _drive(run: Run, events) -> None:
                 steps.append(ev.get("tool"))
             elif t == "chart":
                 charts.append(ev.get("url"))
+            elif t == "evidence":
+                from services.ask_evidence import merge
+                merge(evidence, ev.get("items") or [])
             elif t == "state":
                 entities = ev.get("entities") or []
     except asyncio.CancelledError:
@@ -152,6 +156,8 @@ async def _drive(run: Run, events) -> None:
                 "sources": sources, "charts": charts}
         if entities:
             meta["entities"] = entities
+        if evidence:
+            meta["evidence"] = evidence
         try:
             await add_ask_message(run.session_id, "assistant", answer,
                                   _json.dumps(meta, ensure_ascii=False))

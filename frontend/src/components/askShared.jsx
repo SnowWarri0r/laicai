@@ -334,6 +334,47 @@ export function MiniMarkdown({ text, sources }) {
 }
 
 // 联网来源列表(折叠)
+// 依据溯源条: 这次回答用到的工具数据, 每条带类别(实测 / 规则 / 观点)与数据日期; 较旧与取数失败的标出来
+const TIER = { fact: ['实测', 'text-accent border-accent/40'], rule: ['规则', 'text-text-dim border-border-med'], opinion: ['观点', 'text-warn border-warn/40'] }
+
+export function EvidenceStrip({ items }) {
+  const [open, setOpen] = useState(false)
+  if (!items || items.length === 0) return null
+  const count = (t) => items.filter(e => e.tier === t && e.ok).length
+  const stale = items.filter(e => e.ok && e.stale).length
+  const failed = items.filter(e => !e.ok).length
+  const parts = ['fact', 'rule', 'opinion'].filter(t => count(t)).map(t => `${TIER[t][0]} ${count(t)}`)
+  return (
+    <div className="mt-2.5 pt-2 border-t border-border-subtle">
+      <button onClick={() => setOpen(o => !o)}
+        className="flex items-center gap-1.5 text-[10.5px] text-text-muted hover:text-text-dim">
+        <span>依据</span><span className="font-mono text-text-dim">{items.length}</span>
+        <span className="text-text-muted">{parts.join(' · ')}</span>
+        {stale > 0 && <span className="text-warn">· 较旧 {stale}</span>}
+        {failed > 0 && <span className="text-bear">· 取数失败 {failed}</span>}
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+          className={`shrink-0 transition-transform ${open ? 'rotate-90' : ''}`}><path d="M9 6l6 6-6 6" /></svg>
+      </button>
+      {open && (
+        <ul className="mt-1.5 space-y-1 max-h-52 overflow-y-auto pr-1">
+          {items.map((e, i) => (
+            <li key={i} className="flex items-center gap-1.5 text-[11px] leading-snug">
+              <span className={`shrink-0 text-[9.5px] px-1 rounded border ${TIER[e.tier]?.[1] || TIER.fact[1]}`}>{TIER[e.tier]?.[0] || '实测'}</span>
+              <span className="shrink-0 text-text-dim">{e.label}</span>
+              {e.entity && <span className="min-w-0 truncate text-text">{e.entity}</span>}
+              <span className="flex-1" />
+              {e.ok
+                ? <span className={`shrink-0 font-mono text-[10px] ${e.stale ? 'text-warn' : 'text-text-muted'}`}>{e.as_of}{e.stale ? ' · 较旧' : ''}</span>
+                : <span className="shrink-0 text-[10px] text-bear truncate max-w-[45%]" title={e.err}>取数失败</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 export function SourcesBlock({ sources }) {
   const [open, setOpen] = useState(false)
   if (!sources || sources.length === 0) return null

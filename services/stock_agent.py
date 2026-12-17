@@ -13,6 +13,7 @@ import time as _time
 
 import services.llm_client as _llm
 import services.answer_guard as _guard
+from services import ask_evidence as _evidence
 import services.user_memory as _user_memory
 import services.ask_recall as _ask_recall
 import services.stock_notes as _stock_notes
@@ -4327,6 +4328,11 @@ async def ask_stock_stream(question: str, history: list | None = None, images: l
     tool_outs: dict = {}
     used: list = []
     carried: list = []                       # 工具轮里已写出的成段正文, 见 _join_answer
+    evidence: list = []                      # 依据溯源条, 见 services.ask_evidence
+    try:
+        closed_day = _evidence.last_closed_day()
+    except Exception:  # noqa: BLE001
+        closed_day = ""
     repaired = False
     for rnd in range(_MAX_ROUNDS):
         resp = None
@@ -4412,6 +4418,10 @@ async def ask_stock_stream(question: str, history: list | None = None, images: l
         for tu, out in zip(tus, outs):
             tool_outs.setdefault(tu.get("name") or "", []).append(out)
         _harvest_entities(tus, outs, entities)
+        fresh_ev = _evidence.merge(evidence, [_evidence.extract(tu.get("name"), tu.get("input"), out, closed_day=closed_day)
+                                              for tu, out in zip(tus, outs)])
+        if fresh_ev:
+            yield {"type": "evidence", "items": fresh_ev}
         # 取数失败要**看得见**: step 事件是在工具跑之前发的, 之前失败的工具在界面上照样打绿勾,
         # 模型完全可以用记忆把那一段圆过去而用户看不出来。这类"工具挂了但答案看着完整"是最难
         # 发现的失败模式(ai-berkshire 的 issue #58 同一类问题: 后台 agent 联网被静默拦截,

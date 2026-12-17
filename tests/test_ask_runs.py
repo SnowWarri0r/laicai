@@ -416,3 +416,21 @@ def test_turns_beyond_frontend_window_become_earlier(temp_db, runs, monkeypatch)
     asyncio.run(main())
     assert seen[1] == {"tainted": False}
     assert seen[2] == {"tainted": False, "earlier": [{"q": "哪些少吸了", "a": "少吸 1200 股"}]}
+
+
+def test_evidence_merged_into_answer_meta(temp_db, runs, monkeypatch):
+    a1 = {"tool": "get_quote", "entity": "茅台", "as_of": "1", "tier": "fact", "ok": True}
+    a2 = {**a1, "as_of": "2"}
+    b = {"tool": "get_news", "entity": "茅台", "as_of": "1", "tier": "opinion", "ok": True}
+    evs = [{"type": "evidence", "items": [a1, b]}, {"type": "evidence", "items": [a2]}, {"type": "answer", "text": ANSWER}]
+    monkeypatch.setattr(runs, "ask_stock_stream", _fake_agent(evs))
+
+    async def main():
+        run = await runs.start("茅台今天怎么了")
+        await run.task
+        return run
+
+    run = asyncio.run(main())
+    meta = _msgs(run.session_id)[1]["meta"]
+    meta = meta if isinstance(meta, dict) else __import__("json").loads(meta)
+    assert meta["evidence"] == [a2, b]

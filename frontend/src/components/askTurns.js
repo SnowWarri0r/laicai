@@ -7,7 +7,7 @@ import { isActive } from './AgentTasks'
 // 轮次的 interjects = 这一轮在跑时用户补充的话 [{id, text, state: queued|merged|lost, runId}]。
 
 export const lastTurn = (h) => { for (let i = h.length - 1; i >= 0; i--) if (h[i].kind !== 'task') return i; return -1 }
-export const newTurn = (q, images = []) => ({ q, images, steps: [], thought: '', answer: null, typed: '', done: false, sources: [], charts: [], interjects: [] })
+export const newTurn = (q, images = []) => ({ q, images, steps: [], thought: '', answer: null, typed: '', done: false, sources: [], charts: [], evidence: [], interjects: [] })
 
 // 库里的会话 → 对话。执行中补充的消息挂到它那一问下面; role=task 是后台任务的结果卡片。
 export function turnsFromMessages(msgs) {
@@ -22,7 +22,7 @@ export function turnsFromMessages(msgs) {
     }
     if (m.role === 'user') { out.push({ ...newTurn(m.content, meta.images || []), done: true }); continue }
     const i = lastTurn(out)
-    if (i >= 0) { const t = out[i]; t.answer = m.content; t.typed = m.content; t.sources = meta.sources || []; t.charts = meta.charts || [] }
+    if (i >= 0) { const t = out[i]; t.answer = m.content; t.typed = m.content; t.sources = meta.sources || []; t.charts = meta.charts || []; t.evidence = meta.evidence || [] }
   }
   return out
 }
@@ -94,4 +94,14 @@ export function useSessionTasks(sessionId, historyRef, setHistory, busy) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   return [tasks, setTasks]
+}
+
+// 依据溯源: 同一工具查同一对象只留最后一次(与服务端 ask_evidence.merge 同口径)
+export function mergeEvidence(acc, items) {
+  const out = [...(acc || [])]
+  for (const it of items || []) {
+    const i = out.findIndex(o => o.tool === it.tool && o.entity === it.entity)
+    if (i >= 0) out[i] = it; else out.push(it)
+  }
+  return out
 }

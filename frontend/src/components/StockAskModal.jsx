@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import AskInput from './ask/AskInput'
-import { MiniMarkdown, DraftAnswer, draftText, sharedPrefix, markFailed, SourcesBlock, ToolCallStrip, startRun, startDeepDive, followRun, liveRuns, cancelRun,
+import { MiniMarkdown, DraftAnswer, draftText, sharedPrefix, markFailed, SourcesBlock, EvidenceStrip, ToolCallStrip, startRun, startDeepDive, followRun, liveRuns, cancelRun,
          cancelTask, visibleCharts } from './askShared'
 import { TaskStrip, TaskCard, InterjectList } from './AgentTasks'
-import { lastTurn, newTurn, turnsFromMessages, histForAgent, interject, withdrawFrom, handleInterjectEv, useSessionTasks } from './askTurns'
+import { lastTurn, newTurn, turnsFromMessages, histForAgent, interject, withdrawFrom, handleInterjectEv, useSessionTasks, mergeEvidence } from './askTurns'
 import ImageZoom from './ImageZoom'
 import { NotePage } from './memory/NotesTab'
 import { fetchJSON } from '../hooks/useApi'
@@ -125,6 +125,7 @@ export default function StockAskModal({ stock, onClose, initialQuestion = '' }) 
     if (ev.type === 'step_result' && ev.ok === false) patchLast(it => ({ ...it, steps: markFailed(it.steps, ev) }))
     else if (ev.type === 'chart') patchLast(it => ({ ...it, charts: [...it.charts, ev.url] }))
     else if (ev.type === 'sources') patchLast(it => ({ ...it, sources: [...it.sources, ...(ev.sources || [])] }))
+    else if (ev.type === 'evidence') patchLast(it => ({ ...it, evidence: mergeEvidence(it.evidence, ev.items) }))
     else if (ev.type === 'draft') { draftRef.current += ev.text || ''; patchLast(it => ({ ...it, draft: draftRef.current, stale: '' })) }
     // 自查要改时初稿不直接消失: 变淡留着并说明在重写, 新初稿或定稿到了再换掉
     else if (ev.type === 'draft_reset') {
@@ -414,6 +415,7 @@ export default function StockAskModal({ stock, onClose, initialQuestion = '' }) 
                     : <div className="relative">
                         <MiniMarkdown text={it.typed} sources={it.sources} />
                         {!it.done && <span className="inline-block w-1.5 h-3.5 bg-accent/70 align-middle animate-pulse ml-0.5" />}
+                        {it.done && <EvidenceStrip items={it.evidence} />}
                         {it.done && <SourcesBlock sources={it.sources} />}
                       </div>}
               </div>

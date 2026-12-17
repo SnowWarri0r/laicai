@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
 import { fetchJSON } from '../hooks/useApi'
 import AskInput from './ask/AskInput'
-import { MiniMarkdown, DraftAnswer, draftText, sharedPrefix, markFailed, SourcesBlock, ToolCallStrip, startRun, followRun, liveRuns, cancelRun,
+import { MiniMarkdown, DraftAnswer, draftText, sharedPrefix, markFailed, SourcesBlock, EvidenceStrip, ToolCallStrip, startRun, followRun, liveRuns, cancelRun,
          listTasks, cancelTask, visibleCharts } from './askShared'
 import { TaskStrip, TaskCard, InterjectList } from './AgentTasks'
-import { lastTurn, newTurn, turnsFromMessages, histForAgent, interject, withdrawFrom, handleInterjectEv, useSessionTasks } from './askTurns'
+import { lastTurn, newTurn, turnsFromMessages, histForAgent, interject, withdrawFrom, handleInterjectEv, useSessionTasks, mergeEvidence } from './askTurns'
 import ImageZoom from './ImageZoom'
 
 // 能力展示型推荐问题 (page 模式空态用), 覆盖 市场风格/资金主线/政策/基本面/同行/筹码
@@ -252,6 +252,7 @@ export default function StockAsk({ page = false }) {
       typewriter(full, from)
     }
     else if (ev.type === 'sources') patchLast(it => ({ ...it, sources: [...(it.sources || []), ...(ev.sources || [])] }))
+    else if (ev.type === 'evidence') patchLast(it => ({ ...it, evidence: mergeEvidence(it.evidence, ev.items) }))
     else if (ev.type === 'chart') patchLast(it => ({ ...it, charts: [...(it.charts || []), ev.url] }))
     else if (ev.type === 'error') { draftRef.current = ''; patchLast(it => ({ ...it, err: ev.error, draft: '', stale: '', done: true })) }
     // 补充交给 agent 了 / 答完才到的补充转成下一轮(onEnd 时接着跟看)
@@ -405,6 +406,7 @@ export default function StockAsk({ page = false }) {
                   : <div className="relative">
                       <MiniMarkdown text={it.typed} sources={it.sources} />
                       {!it.done && <span className="inline-block w-1.5 h-3.5 bg-accent/70 align-middle animate-pulse ml-0.5" />}
+                      {it.done && <EvidenceStrip items={it.evidence} />}
                       {it.done && <SourcesBlock sources={it.sources} />}
                     </div>}
             </div>
