@@ -56,6 +56,8 @@ def test_snapshot_accumulates_crash_and_window(monkeypatch):
 
 def test_fetch_counts_and_crash(monkeypatch):
     import akshare as ak
+    from services import limit_pools
+    monkeypatch.setattr(limit_pools, "_key", lambda: None)   # 只测东财兜底这条路
     zt = pd.DataFrame({"代码": ["600000", "600001"], "名称": ["甲", "ST乙"]})
     prev = pd.DataFrame({"代码": ["600002", "600003", "600004"], "名称": ["丙", "丁", "戊"],
                          "昨日连板数": [3, 1, 2], "涨跌幅": [-9.9, -10.0, -3.0]})

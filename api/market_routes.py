@@ -2,6 +2,7 @@
 from __future__ import annotations
 import asyncio
 import json as _json
+import re
 import time as _time
 from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter
@@ -1028,6 +1029,29 @@ _senti_cache: dict = {}
 _SENTI_TTL = 300
 
 
+def _zt_group(r: dict) -> str | None:
+    """涨停票归组: 有所属行业用行业, 否则取涨停原因的第一个题材。"""
+    ind = str(r.get("industry") or "").strip()
+    if ind and ind not in ("nan", "None"):
+        return ind
+    reason = str(r.get("reason") or "").strip()
+    return re.split(r"[+＋、,，/]", reason)[0].strip() or None
+
+
+def _fill_industry(zt: list[dict]) -> None:
+    """同花顺涨停池不带所属行业: 用全 A 行业表(东财行业, 1h 缓存)补上, 补不上就留给涨停原因归组。"""
+    if all(r.get("industry") for r in zt):
+        return
+    try:
+        from services.etf_xray import industry_map
+        imap = industry_map()
+    except Exception:  # noqa: BLE001
+        return
+    for r in zt:
+        if not r.get("industry") and r.get("code") in imap:
+            r["industry"] = imap[r["code"]][1] or None
+
+
 def _fetch_sentiment_sync():
     import os
     for k in list(os.environ):
@@ -1035,55 +1059,36 @@ def _fetch_sentiment_sync():
             os.environ.pop(k, None)
     import akshare as ak
     import collections
+    from services.limit_pools import fetch as _pools_fetch
     today = (datetime.now(timezone.utc) + timedelta(hours=8)).date()
-    zt = None
-    d = None
+    pools, d = None, None
     for back in range(0, 8):
         dd = (today - timedelta(days=back)).strftime("%Y%m%d")
-        try:
-            z = ak.stock_zt_pool_em(date=dd)
-            if z is not None and len(z):
-                zt, d = z, dd
-                break
-        except Exception:
-            pass
-    if zt is None:
+        p = _pools_fetch(dd)
+        if p["zt"]:
+            pools, d = p, dd
+            break
+    if pools is None:
         return None
+    zt, zb, dt_pool, prev = pools["zt"], pools["zb"] or [], pools["dt"] or [], pools["prev"]
+    _fill_industry(zt)
 
-    def _safe(fn):
-        try:
-            r = fn(date=d)
-            return r if r is not None and len(r) else None
-        except Exception:
-            return None
-
-    dt_pool = _safe(ak.stock_zt_pool_dtgc_em)
-    zb = _safe(ak.stock_zt_pool_zbgc_em)
-    prev = _safe(ak.stock_zt_pool_previous_em)
-
-    n_zt = len(zt)
-    n_dt = len(dt_pool) if dt_pool is not None else 0
-    n_zb = len(zb) if zb is not None else 0
+    n_zt, n_dt, n_zb = len(zt), len(dt_pool), len(zb)
     zbl_rate = round(n_zb / (n_zt + n_zb) * 100) if (n_zt + n_zb) else 0
 
-    ladder, max_lb = [], 1
-    if "连板数" in zt.columns:
-        vc = collections.Counter(int(x) for x in zt["连板数"].fillna(1))
-        max_lb = max(vc.keys()) if vc else 1
-        ladder = [{"lb": k, "count": vc[k]} for k in sorted(vc.keys(), reverse=True) if k >= 2]
+    vc = collections.Counter(int(r.get("lb") or 1) for r in zt)
+    max_lb = max(vc.keys()) if vc else 1
+    ladder = [{"lb": k, "count": vc[k]} for k in sorted(vc.keys(), reverse=True) if k >= 2]
     # 最高连板的票名(空间龙头)
-    leaders = []
-    if "连板数" in zt.columns and "名称" in zt.columns:
-        top = zt[zt["连板数"] == max_lb]
-        leaders = [str(x) for x in top["名称"].head(4)]
+    leaders = [str(r["name"]) for r in zt if int(r.get("lb") or 1) == max_lb][:4]
 
-    # 板块热点: 涨停所属行业分布 + 每个行业的代表票
+    # 板块热点: 涨停按所属行业分布; 行业缺失的票按涨停原因的第一个题材归组
     hot_sectors = []
-    if "所属行业" in zt.columns:
-        sc = collections.Counter(str(x) for x in zt["所属行业"] if str(x) not in ("", "nan", "None"))
-        for name, cnt in sc.most_common(10):
-            names = [str(n) for n in zt[zt["所属行业"] == name]["名称"].head(5)]
-            hot_sectors.append({"name": name, "count": cnt, "stocks": names})
+    sc = collections.Counter(_zt_group(r) for r in zt)
+    sc.pop(None, None)
+    for name, cnt in sc.most_common(10):
+        hot_sectors.append({"name": name, "count": cnt,
+                            "stocks": [str(r["name"]) for r in zt if _zt_group(r) == name][:5]})
 
     # 量能: 今日两市成交额(Sina 实时) + 较5日均放量/缩量(akshare 综指日成交量)
     volume = None
@@ -1201,8 +1206,8 @@ def _fetch_sentiment_sync():
         zdfb = None
 
     money_eff, red_rate = None, None
-    if prev is not None and "涨跌幅" in prev.columns:
-        vals = [float(x) for x in prev["涨跌幅"] if x == x]
+    if prev:
+        vals = [r["pct"] for r in prev if r.get("pct") is not None]
         if vals:
             money_eff = round(sum(vals) / len(vals), 2)
             red_rate = round(sum(1 for v in vals if v > 0) / len(vals) * 100)
@@ -1500,50 +1505,31 @@ def _fetch_sentiment_detail_sync():
         if "proxy" in k.lower():
             os.environ.pop(k, None)
     import akshare as ak
+    from services.limit_pools import fetch as _pools_fetch
     today = (datetime.now(timezone.utc) + timedelta(hours=8)).date()
-    zt, d = None, None
+    pools, d = None, None
     for back in range(0, 8):
         dd = (today - timedelta(days=back)).strftime("%Y%m%d")
-        try:
-            z = ak.stock_zt_pool_em(date=dd)
-            if z is not None and len(z):
-                zt, d = z, dd
-                break
-        except Exception:
-            pass
-    if zt is None:
+        p = _pools_fetch(dd, pools=("zt", "dt"))
+        if p["zt"]:
+            pools, d = p, dd
+            break
+    if pools is None:
         return None
+    _fill_industry(pools["zt"])
 
-    def _f(x, default=0.0):
-        try:
-            return float(x)
-        except Exception:
-            return default
-
-    zt_list = []
-    for _, r in zt.iterrows():
-        zt_list.append({
-            "name": str(r.get("名称") or ""),
-            "code": str(r.get("代码") or ""),
-            "lb": int(_f(r.get("连板数"), 1)),
-            "sector": str(r.get("所属行业") or "其他"),
-            "pct": round(_f(r.get("涨跌幅")), 2),
-            "seal_yi": round(_f(r.get("封板资金")) / 1e8, 2),  # 封板资金(亿)
-        })
+    zt_list = [{
+        "name": str(r.get("name") or ""),
+        "code": str(r.get("code") or ""),
+        "lb": int(r.get("lb") or 1),
+        "sector": _zt_group(r) or "其他",
+        "pct": round(r.get("pct") or 0.0, 2),
+        "seal_yi": round((r.get("seal") or 0.0) / 1e8, 2),  # 封板资金(亿)
+    } for r in pools["zt"]]
     zt_list.sort(key=lambda x: (-x["lb"], -x["seal_yi"]))
 
-    dt_list = []
-    try:
-        dtp = ak.stock_zt_pool_dtgc_em(date=d)
-        if dtp is not None:
-            for _, r in dtp.iterrows():
-                dt_list.append({
-                    "name": str(r.get("名称") or ""),
-                    "code": str(r.get("代码") or ""),
-                    "pct": round(_f(r.get("涨跌幅")), 2),
-                })
-    except Exception:
-        pass
+    dt_list = [{"name": str(r.get("name") or ""), "code": str(r.get("code") or ""),
+                "pct": round(r.get("pct") or 0.0, 2)} for r in pools["dt"] or []]
 
     return {"date": d, "zt": zt_list, "dt": dt_list, "n_zt": len(zt_list), "n_dt": len(dt_list)}
 

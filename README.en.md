@@ -522,6 +522,17 @@ export TDX_BASE_URL=http://localhost:8080    # or tdx_base_url in config.py
 
 The log line `TDX 数据源已启用` confirms the connection.
 
+<h3 id="ths-financial-data">THS financial data</h3>
+
+The limit-up, failed-limit-up, limit-down and previous-limit-up pools come first from the [THS (Tonghuashun) financial data service](https://github.com/HiThink-Tech/Financial-API). The sentiment thermometer, the sentiment cycle and the watcher's sentiment-ebb detector all read them through `services/limit_pools.py`. Without a key, or when a request fails, each pool falls back to Eastmoney's limit-up pools with the same scope (ST excluded).
+
+```bash
+# .env (ignored by git)
+HITHINK_FINANCE_API_KEY=your-api-key
+```
+
+THS limit-up rows carry no industry, so hot sectors fill it from the all-A industry table and group the rest by the first theme in the limit-up reason.
+
 <h3 id="knowledge-planet">Knowledge Planet</h3>
 
 Adds community opinion to the Q&A agent through three read-only tools: recent topics, keyword search, and attachment text (docx / pdf). It connects through Knowledge Planet's official MCP endpoint; `services/mcp_http.py` is a minimal MCP streamable-HTTP client.
@@ -669,6 +680,7 @@ licai/
 │   ├── topbottom           # top-bottom line position
 │   ├── etf_burst           # broad ETF intraday volume burst
 │   ├── market_ebb          # intraday sentiment-ebb frame deltas
+│   ├── limit_pools         # limit-up / failed / limit-down pools (THS first, Eastmoney fallback)
 │   ├── key_monitor         # exchange key-monitoring list
 │   ├── rule_library        # trading rule library (incl. my rules, external research)
 │   ├── panic_index         # panic-exit index

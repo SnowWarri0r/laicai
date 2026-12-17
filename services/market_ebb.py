@@ -1,7 +1,7 @@
 """盘中情绪退潮帧差: 每 5 分钟拍一帧全市场 跌停家数 / 涨停与炸板家数 / 昨日连板股大跌家数,
 与 15 分钟前那帧比, 增量达到阈值就记一条。只陈述市场在这段时间里发生了什么, 不推断后市。
 
-口径(和标定脚本一致): 东财涨停池系, 排除 ST、北交所、N/C 开头的新股。
+口径(和标定脚本一致): 涨停池系(同花顺为主、东财兜底, 见 limit_pools), 排除 ST、北交所、N/C 开头的新股。
   跌停   当前封在跌停价的家数
   炸板率 炸板家数 / (涨停 + 炸板), 涨停 + 炸板 不到 MIN_EVER 家时不算
   高标大跌 昨天 2 连板以上、今天盘中跌过 7% 的家数(当天累计, 见过一次就算)
@@ -31,36 +31,21 @@ def _keep(code: str, name: str) -> bool:
     return "ST" not in name.upper() and not name.startswith(("N", "C"))
 
 
-def _rows(df) -> list[dict]:
-    if df is None or not len(df):
-        return []
-    return [r for r in df.to_dict("records") if _keep(r.get("代码"), r.get("名称"))]
+def _rows(rows) -> list[dict]:
+    return [r for r in rows or [] if _keep(r.get("code"), r.get("name"))]
 
 
 def _fetch_sync(d8: str) -> dict | None:
-    import akshare as ak
-
-    def _safe(fn):
-        try:
-            return fn(date=d8)
-        except Exception:  # noqa: BLE001  池子当天为空时 akshare 会抛
-            return None
-
-    zt = _safe(ak.stock_zt_pool_em)
-    zb = _safe(ak.stock_zt_pool_zbgc_em)
-    dt = _safe(ak.stock_zt_pool_dtgc_em)
-    prev = _safe(ak.stock_zt_pool_previous_em)
-    if zt is None and dt is None and prev is None:
+    from services.limit_pools import fetch
+    p = fetch(d8)
+    if p["zt"] is None and p["dt"] is None and p["prev"] is None:
         return None
     crash = {}
-    for r in _rows(prev):
-        try:
-            if int(r.get("昨日连板数") or 0) >= HIGH_LB and float(r.get("涨跌幅")) <= CRASH_PCT:
-                crash[str(r["代码"])] = f"{r.get('名称')}({float(r['涨跌幅']):+.1f}%, 昨日{int(r['昨日连板数'])}连板)"
-        except (TypeError, ValueError):
-            continue
-    return {"zt": len(_rows(zt)), "zb": len(_rows(zb)), "dt": len(_rows(dt)), "crash": crash,
-            "dt_names": [str(r.get("名称")) for r in _rows(dt)][:200]}
+    for r in _rows(p["prev"]):
+        if r.get("pct") is not None and (r.get("prev_lb") or 0) >= HIGH_LB and r["pct"] <= CRASH_PCT:
+            crash[r["code"]] = f"{r['name']}({r['pct']:+.1f}%, 昨日{r['prev_lb']}连板)"
+    return {"zt": len(_rows(p["zt"])), "zb": len(_rows(p["zb"])), "dt": len(_rows(p["dt"])), "crash": crash,
+            "dt_names": [str(r.get("name")) for r in _rows(p["dt"])][:200]}
 
 
 def zbl(frame: dict) -> float | None:

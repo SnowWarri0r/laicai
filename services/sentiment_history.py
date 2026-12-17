@@ -1,6 +1,6 @@
 """情绪周期时间轴: 逐交易日的 涨停/跌停/炸板率/最高连板/赚钱效应 序列。
 
-数据 = 东财涨停池系(akshare), 历史日不可变 → SQLite 永久档案, 只回填缺的日子;
+数据 = 涨停池系(同花顺为主、东财兜底, 见 limit_pools), 历史日不可变 → SQLite 永久档案, 只回填缺的日子;
 今天盘中是"进行中切片"不入库(16点后视为定格)。纯客观指标, 不构成任何买卖建议。
 """
 from __future__ import annotations
@@ -9,47 +9,25 @@ import asyncio
 import datetime
 
 _lock = asyncio.Lock()
-_no_data: set = set()   # 确认拉不到的历史日(东财涨停池历史窗口有限), 本进程内不再重试
+_no_data: set = set()   # 确认拉不到的历史日(两源历史窗口都有限), 本进程内不再重试
 
 
 def _fetch_day_sync(d8: str) -> dict | None:
-    """某交易日的情绪指标(轻量版, 只拉四个涨停池接口)。全空 → None(数据未出/太久远)。"""
-    import os
-    import time
-    for k in list(os.environ):
-        if "proxy" in k.lower():
-            os.environ.pop(k, None)
+    """某交易日的情绪指标(四个涨停池)。涨停池拿不到 → None(数据未出/太久远)。"""
     import collections
-    import akshare as ak
-
-    def _safe(fn):
-        for attempt in range(2):
-            try:
-                r = fn(date=d8)
-                return r if r is not None and len(r) else None
-            except Exception:
-                time.sleep(0.4 * (attempt + 1))
+    from services.limit_pools import fetch
+    p = fetch(d8)
+    zt = p["zt"]
+    if not zt:
         return None
-
-    zt = _safe(ak.stock_zt_pool_em)
-    if zt is None:
-        return None
-    dt_pool = _safe(ak.stock_zt_pool_dtgc_em)
-    zb = _safe(ak.stock_zt_pool_zbgc_em)
-    prev = _safe(ak.stock_zt_pool_previous_em)
-
-    n_zt, n_zb = len(zt), len(zb) if zb is not None else 0
-    max_lb = 1
-    if "连板数" in zt.columns:
-        vc = collections.Counter(int(x) for x in zt["连板数"].fillna(1))
-        max_lb = max(vc.keys()) if vc else 1
-    money_eff = None
-    if prev is not None and "涨跌幅" in prev.columns:
-        vals = [float(x) for x in prev["涨跌幅"] if x == x]
-        if vals:
-            money_eff = round(sum(vals) / len(vals), 2)
+    zb, dt_pool, prev = p["zb"] or [], p["dt"] or [], p["prev"] or []
+    n_zt, n_zb = len(zt), len(zb)
+    vc = collections.Counter(int(r.get("lb") or 1) for r in zt)
+    max_lb = max(vc.keys()) if vc else 1
+    vals = [r["pct"] for r in prev if r.get("pct") is not None]
+    money_eff = round(sum(vals) / len(vals), 2) if vals else None
     return {"date": f"{d8[:4]}-{d8[4:6]}-{d8[6:]}",
-            "n_zt": n_zt, "n_dt": len(dt_pool) if dt_pool is not None else 0,
+            "n_zt": n_zt, "n_dt": len(dt_pool),
             "n_zb": n_zb, "zbl_rate": round(n_zb / (n_zt + n_zb) * 100) if (n_zt + n_zb) else 0,
             "max_lb": max_lb, "money_effect": money_eff}
 

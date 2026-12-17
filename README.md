@@ -521,6 +521,17 @@ export TDX_BASE_URL=http://localhost:8080    # 或在 config.py 中设置 tdx_ba
 
 启动日志出现 `TDX 数据源已启用` 即表示接通。
 
+<h3 id="同花顺金融数据">同花顺金融数据</h3>
+
+涨停、炸板、跌停与昨日涨停表现四个股票池优先取自[同花顺金融数据服务](https://github.com/HiThink-Tech/Financial-API)，情绪温度计、情绪周期与盯盘员的情绪退潮都走这一层（`services/limit_pools.py`）。未配置或请求失败时逐池退回东财涨停池，口径一致（不含 ST）。
+
+```bash
+# .env(已被 .gitignore 忽略)
+HITHINK_FINANCE_API_KEY=你的 API Key
+```
+
+同花顺涨停池不带所属行业，板块热点用全 A 行业表补齐，补不上的按涨停原因的第一个题材归组。
+
 <h3 id="知识星球">知识星球</h3>
 
 为问答 agent 补充社群观点。接入后增加三个只读工具：读取最近主题、按关键词搜索、读取附件正文（docx / pdf）。通过知识星球官方 MCP 端点接入，`services/mcp_http.py` 实现了最小的 MCP streamable-HTTP 客户端。
@@ -632,13 +643,13 @@ export LICAI_ANALYZERS=off              # 整体停用, 用于排查问题
 - 指数分时：A 股走通达信，港股走腾讯，美股走 Yahoo，日经 / KOSPI / FTSE 走新浪环球
 - 行业板块：同花顺（akshare）
 - 资金流、龙虎榜、涨跌家数、概念、财务、公告、业绩预告：东方财富（含 akshare 封装）
-- 板块成交份额与情绪档案：同花顺板块汇总、东财涨停池，逐日写入本地
+- 板块成交份额与情绪档案：同花顺板块汇总、涨停股票池（同花顺金融数据为主、东财兜底），逐日写入本地
 - 盘口异动：东财盘口异动事件流（22 类）
 - 除权还原：东财分红送配明细
 - 美股资讯与公告：Yahoo 新闻与相关标的、SEC EDGAR
 - 网页全文：Firecrawl 免 key 接口为主、Jina Reader 为备用
 - 数字资产：交易所公开行情与只读私有接口
-- 可选：通达信协议服务、知识星球 MCP、扩展数据源插件
+- 可选：通达信协议服务、同花顺金融数据、知识星球 MCP、扩展数据源插件
 
 各数据源的字段与单位问题及交叉校验记录见[数据口径档案](docs/data-source-notes.md)。
 
@@ -690,6 +701,7 @@ licai/
 │   ├── topbottom           # 顶底线位置
 │   ├── etf_burst           # 宽基 ETF 盘中爆量
 │   ├── market_ebb          # 盘中情绪退潮帧差
+│   ├── limit_pools         # 涨停 / 炸板 / 跌停池(同花顺为主、东财兜底)
 │   ├── key_monitor         # 交易所重点监控名单
 │   ├── rule_library        # 交易规则库(含我的规则、外部研究)
 │   ├── panic_index         # 恐慌逃离指数
