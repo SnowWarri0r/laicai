@@ -33,6 +33,8 @@ key 是去重键(检测器 + 标的 + 状态), 同一 key 只记一次; 状态�
   key_monitor  A 股持仓与观察池在交易所重点监控名单里(扩展数据源 key_monitors 能力, 没接就跳过): 每个监控期记一条,
                剩 ≤ KM_ENDING_DAYS 个交易日再记一条到期。
   etf_burst    几只宽基 ETF 的 5 分钟成交额合计达到前 10 日同时段均值 RATIO 倍(services.etf_burst), 9:40~14:57 每分钟看。
+  note_check   个股档案里带结构化条件的结论(services.note_checks): 交易日 9:35~20:00 每 10 分钟用行情核对推翻 / 验证条件,
+               命中记一条并写回档案条目(check_hit), 问答引用这条结论前先核对; 每个条件只记一次。
   market_ebb   全市场情绪退潮帧差(services.market_ebb): 9:35~14:55 每 5 分钟拍一帧跌停 / 炸板率 / 昨日连板股大跌家数,
                与 15 分钟前比, 跌停增 ≥ DT_JUMP、炸板率升 ≥ ZBL_JUMP 个百分点或高标大跌新增 ≥ CRASH_JUMP 家各记一条(每项每半小时至多一条)。
 新记下的发现交给 watch_dig 判断要不要派子 agent 查原因, 查到补充挂在那条发现下(dig_status / dig_result)。
@@ -1065,6 +1067,57 @@ async def check_market_ebb() -> list[dict]:
     return await record([market_ebb_finding(e, date) for e in evs], date) if evs else []
 
 
+def note_check_finding(note: dict, i: int, c: dict, actual: str, date: str) -> dict:
+    """档案结论的一个条件命中 → 发现。falsify 记 warn, verify 记 info。"""
+    from services import note_checks as nc
+    kind_cn = nc.KIND_CN[c["kind"]]
+    verb = "触发" if c["kind"] == "falsify" else "满足"
+    name = note.get("name") or note["code"]
+    summary = f"{note['said_on']} 的结论{kind_cn}已{verb}: {c['desc']}({actual})"
+    return {"key": f"note_check::{note['id']}::{i}", "detector": "note_check", "code": note["code"], "name": name,
+            "level": "warn" if c["kind"] == "falsify" else "info",
+            "title": f"{name} 档案结论{kind_cn}{verb}", "summary": summary,
+            "body": f"{summary}。原结论: {note['text']}" + (f" 推翻条件原文: {note['falsify_if']}" if note.get("falsify_if") else "")
+                    + " 这条结论在档案里已标出, 问答引用前会先核对; 是否作废由你在问答或档案页决定。",
+            "evidence": {"note_id": note["id"], "check": c, "actual": actual}}
+
+
+async def check_note_checks() -> list[dict]:
+    from services import note_checks as nc
+    from services import stock_notes as sn
+    from services.market_data import _kline_tencent_a, get_realtime_quotes, normalize_stock_code, split_stock_code
+    todo = []
+    for r in await sn.entries():
+        if r.get("kind") != "结论":
+            continue
+        done = {h.get("i") for h in sn.hits_of(r)}
+        todo += [(r, i, c) for i, c in enumerate(nc.parse(r.get("checks"))) if i not in done]
+    if not todo:
+        raise Skip("档案里没有待核对的结构化条件", expected=True)
+    codes = sorted({r["code"] for r, _, _ in todo})
+    quotes = await get_realtime_quotes(codes)
+    n = now_cst()
+    after_close = n.hour * 60 + n.minute >= 905
+    closes: dict[str, list[float]] = {}
+    for r, _, c in todo:
+        if c["field"] == "ma" and r["code"] not in closes and split_stock_code(normalize_stock_code(r["code"]))[0] == "A":
+            try:
+                df = await asyncio.to_thread(_kline_tencent_a, r["code"], 260)
+                closes[r["code"]] = [float(x) for x in df["收盘"]] if len(df) else []
+            except Exception:  # noqa: BLE001
+                closes[r["code"]] = []
+    date = today()
+    out = []
+    for r, i, c in todo:
+        q = quotes.get(normalize_stock_code(r["code"])) or quotes.get(r["code"]) or {}
+        actual = nc.evaluate(c, q, closes.get(r["code"]), after_close)
+        if actual:
+            await sn.add_hit(r["id"], {"i": i, "kind": c["kind"], "desc": c["desc"], "actual": actual, "date": date})
+            out.append(note_check_finding(r, i, c, actual, date))
+    note(f"{len(todo)} 个条件({len(codes)} 只票), 命中 {len(out)} 个")
+    return await record(out, date) if out else []
+
+
 async def intraday_loop():
     """盘中检测要及时, 不跟 watcher_loop 的 10 分钟节奏, 交易日每分钟一次: 冲高后跌破均价线 10:00~15:00,
     宽基 ETF 盘中爆量 9:40~14:57, 情绪退潮帧差 9:35~14:55(每 5 分钟拍一帧)。新记下的照样交给深挖判定。"""
@@ -1092,6 +1145,7 @@ SCHEDULE = (
     ("books_drift", "账本与券商核对", 920, 1200, False, check_books_drift),
     ("redline", "尾盘严重异动红线", 870, 897, False, check_redline),
     ("key_monitor", "重点监控名单", 540, 1200, False, check_key_monitors),
+    ("note_check", "档案结论条件核对", 575, 1200, False, check_note_checks),
     ("risk_hits", "排雷命中", 1005, 1200, False, check_risk_hits),
     ("funds", "基金估值偏差/净值跌幅", 540, 1380, True, check_funds),
     ("notice", "公告", 480, 1380, True, check_notices),

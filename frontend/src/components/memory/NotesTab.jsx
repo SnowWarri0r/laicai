@@ -17,6 +17,21 @@ function Validity({ e }) {
         : <span className="text-text-muted mr-1.5">有效至 {e.review_by}</span>}
       {e.checked_on && <span className="text-text-muted mr-1.5">{e.checked_on} 核对仍成立</span>}
       {e.falsify_if && <span className="text-text-muted">推翻条件: {e.falsify_if}</span>}
+      {(e.checks || []).length > 0 && (
+        <span className="block mt-0.5">
+          <span className="text-text-muted mr-1">盯盘员核对:</span>
+          {e.checks.map((c, i) => {
+            const hit = (e.hits || []).find(h => h.i === i)
+            const cls = hit ? (c.kind === 'falsify' ? 'bg-warn/15 text-warn' : 'bg-accent-dim text-accent') : 'border border-border text-text-muted'
+            return (
+              <span key={i} className={`inline-block px-1 py-[1px] rounded mr-1 ${cls}`}>
+                {c.kind === 'falsify' ? '推翻' : '验证'} · {c.desc}
+                {hit && ` · ${hit.date} 已${c.kind === 'falsify' ? '触发' : '满足'}(${hit.actual})`}
+              </span>
+            )
+          })}
+        </span>
+      )}
     </span>
   )
 }

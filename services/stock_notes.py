@@ -19,6 +19,7 @@ import logging
 import re
 
 from services import memory_dream as md
+from services import note_checks as nc
 from services import user_memory as um
 
 logger = logging.getLogger(__name__)
@@ -60,11 +61,15 @@ SYSTEM = (
     "code 写股票代码(A 股 6 位, 港股 5 位, 美股字母), name 写简称。\n"
     "结论类条目另给两个字段: valid_days 为这条判断大约管用多少天(技术面与资金面判断 5~20, 题材与行业判断 30~90,"
     " 基本面判断 90~180), falsify_if 为一句话写明出现什么可核对的事实就说明它不再成立(120 字以内)。\n"
+    "结论里的推翻或验证条件能用行情直接判定的(跌破或站上某个价位、当日涨跌幅、现价在某条日均线上方或下方), 另写进 checks,"
+    " 每条 {\"kind\": \"falsify\" 或 \"verify\", \"field\": \"price\" | \"close\" | \"pct\" | \"ma\", \"op\": \"<\" 或 \">\","
+    " \"value\": 价位或百分数(ma 不填), \"n\": 均线天数(仅 ma), \"desc\": 一句话}; price 为盘中现价, close 为收盘价,"
+    " pct 为当日涨跌幅百分数。价位与均线天数取自当时会话里讨论过的支撑、压力或均线; 会话里没有可判定的价位就不写 checks, 最多 3 条。\n"
     "【已有档案】中被新会话推翻或已经过时的条目, 放进 supersede, 同样给出 msg 与 quote 作为依据。"
     "已有的结论类条目在新会话里被重新核对并确认仍然成立的, 放进 confirm: {\"id\": 条目编号, \"msg\": 编号, \"quote\": \"…\"}。\n"
     "每条都是在预测以后问到这只票时会用到它; 没有值得复用的内容时返回空列表。\n"
     "只输出一行 JSON: {\"notes\": [{\"code\": \"…\", \"name\": \"…\", \"kind\": \"主营\", \"text\": \"…\", "
-    "\"msg\": 编号, \"quote\": \"…\", \"valid_days\": 30, \"falsify_if\": \"…\"}], "
+    "\"msg\": 编号, \"quote\": \"…\", \"valid_days\": 30, \"falsify_if\": \"…\", \"checks\": []}], "
     "\"supersede\": [{\"id\": 档案条目编号, \"msg\": 编号, \"quote\": \"…\"}], \"confirm\": [{\"id\": 档案条目编号, \"msg\": 编号, \"quote\": \"…\"}]}。"
     "JSON 字符串内部需要引号时用「」。"
 )
@@ -166,10 +171,12 @@ def validate(out, msgs: dict[int, dict], session_text: dict[int, str],
         seen.add((code, _norm(text)))
         note = {"code": code, "name": name, "kind": kind, "text": text,
                 "quote": str(op.get("quote")).strip()[:QUOTE_MAX * 2], "msg_id": int(op["msg"]),
-                "session_id": m["session_id"], "said_on": m["date"], "review_by": "", "falsify_if": ""}
+                "session_id": m["session_id"], "said_on": m["date"], "review_by": "", "falsify_if": "", "checks": ""}
         if kind == "结论":
             note["review_by"] = _plus_days(m["date"], _valid_days(op.get("valid_days")))
             note["falsify_if"] = re.sub(r"\s+", " ", str(op.get("falsify_if") or "")).strip()[:FALSIFY_MAX]
+            checks = nc.normalize(op.get("checks"))
+            note["checks"] = json.dumps(checks, ensure_ascii=False) if checks else ""
         notes.append(note)
     for op in out.get("supersede") or []:
         try:
@@ -211,9 +218,24 @@ def _validity(r: dict, today: str) -> str:
     late = overdue_days(r, today)
     cond = f"; 推翻条件: {r['falsify_if']}" if r.get("falsify_if") else ""
     checked = f"; {r['checked_on']} 核对仍成立" if r.get("checked_on") else ""
+    checks = nc.parse(r.get("checks"))
+    if checks:
+        cond += "; 盯盘员核对: " + "、".join(f"{nc.KIND_CN[c['kind']]}「{c['desc']}」" for c in checks)
+    hits = hits_of(r)
+    if hits:
+        cond += "".join(f"【{h['date']} {nc.KIND_CN[h['kind']]}已{'触发' if h['kind'] == 'falsify' else '满足'}: "
+                        f"{h['desc']}({h['actual']}); 引用前先核对这条结论】" for h in hits)
     if late:
         return f"  【已过有效期 {late} 天(至 {r['review_by']}){checked}{cond}; 引用前先用当下工具核对】"
     return f"  (有效至 {r['review_by']}{checked}{cond})"
+
+
+def hits_of(r: dict) -> list[dict]:
+    try:
+        v = json.loads(r.get("check_hit") or "[]")
+        return v if isinstance(v, list) else []
+    except ValueError:
+        return []
 
 
 def render_page(code: str, rows: list[dict], today: str = "") -> str:
@@ -319,10 +341,10 @@ async def _save(notes: list[dict], sups: list[dict], confirms: list[dict] | None
                              "AND status = 'active'", (s["reason"][:300], s["id"]))
         for n in notes:
             await db.execute(
-                "INSERT INTO stock_note (code, name, kind, text, quote, msg_id, session_id, said_on, review_by, falsify_if) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO stock_note (code, name, kind, text, quote, msg_id, session_id, said_on, review_by, falsify_if, checks) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (n["code"], n["name"], n["kind"], n["text"], n["quote"], n["msg_id"], n["session_id"], n["said_on"],
-                 n.get("review_by", ""), n.get("falsify_if", "")))
+                 n.get("review_by", ""), n.get("falsify_if", ""), n.get("checks", "")))
         # 每只票封顶: 超出的按最早的先作废, 页面保持可读
         for code in {n["code"] for n in notes}:
             cur = await db.execute("SELECT id FROM stock_note WHERE code = ? AND status = 'active' ORDER BY id DESC",
@@ -363,7 +385,9 @@ async def run(max_chunks: int = MAX_CHUNKS) -> dict:
         prompt = ("【已有档案】(只列本批会话提到的票, 编号可用于 supersede 与 confirm)\n"
                   + ("\n".join(f"#{r['id']} {r['name']}({r['code']}) [{r['kind']}] {r['text']} ({r['said_on']}"
                                + (f", 有效至 {r['review_by']}" if r.get("review_by") else "")
-                               + (f", 推翻条件: {r['falsify_if']}" if r.get("falsify_if") else "") + ")"
+                               + (f", 推翻条件: {r['falsify_if']}" if r.get("falsify_if") else "")
+                               + "".join(f", {h['date']} {nc.KIND_CN[h['kind']]}已命中: {h['desc']}({h['actual']})" for h in hits_of(r))
+                               + ")"
                                for r in mentioned) or "(暂无)")
                   + "\n\n【新会话】\n" + chunk["text"])
         try:
@@ -417,3 +441,21 @@ TOOL = {
                    " 再用当下工具补行情与最新事实; 引用档案里的结论时说明是哪天的判断。传代码或简称。",
     "input_schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]},
 }
+
+
+async def add_hit(eid: int, hit: dict) -> None:
+    """盯盘员核对命中: 追加到条目的 check_hit(同一条件只记一次)。"""
+    db = await _conn()
+    try:
+        cur = await db.execute("SELECT check_hit FROM stock_note WHERE id = ?", (eid,))
+        row = await cur.fetchone()
+        if not row:
+            return
+        hits = hits_of({"check_hit": row[0]})
+        if any(h.get("i") == hit["i"] for h in hits):
+            return
+        await db.execute("UPDATE stock_note SET check_hit = ? WHERE id = ?",
+                         (json.dumps(hits + [hit], ensure_ascii=False), eid))
+        await db.commit()
+    finally:
+        await db.close()

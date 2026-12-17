@@ -454,7 +454,9 @@ CREATE TABLE IF NOT EXISTS stock_note (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     review_by TEXT DEFAULT '',                 -- 结论类: 有效期到这天, 之后引用前先核对
     falsify_if TEXT DEFAULT '',                -- 结论类: 出现什么事实说明这条判断不再成立
-    checked_on TEXT DEFAULT ''                 -- 结论类: 最近一次在会话里核对仍成立的日期
+    checked_on TEXT DEFAULT '',                -- 结论类: 最近一次在会话里核对仍成立的日期
+    checks TEXT DEFAULT '',                    -- 结论类: 可用行情判定的推翻/验证条件 JSON(services/note_checks.py)
+    check_hit TEXT DEFAULT ''                  -- 盯盘员核对命中的条件 JSON [{i, kind, desc, actual, date}]
 );
 CREATE INDEX IF NOT EXISTS idx_stock_note_code ON stock_note(code, status);
 
@@ -595,7 +597,7 @@ async def init_db():
         # Migration: 个股档案结论加有效期与推翻条件
         cursor = await db.execute("PRAGMA table_info(stock_note)")
         sn_cols = {row[1] for row in await cursor.fetchall()}
-        for col in ("review_by", "falsify_if", "checked_on"):
+        for col in ("review_by", "falsify_if", "checked_on", "checks", "check_hit"):
             if sn_cols and col not in sn_cols:
                 await db.execute(f"ALTER TABLE stock_note ADD COLUMN {col} TEXT DEFAULT ''")
         if sn_cols and "review_by" not in sn_cols:
