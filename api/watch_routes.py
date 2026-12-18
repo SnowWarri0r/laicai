@@ -9,9 +9,9 @@ router = APIRouter(prefix="/api/watch", tags=["watch"])
 
 
 @router.get("/findings")
-async def findings(date: str = ""):
-    """date 空 = 今天(北京时间)。只返回没收起的。"""
-    return await watcher.list_findings(date or None)
+async def findings(date: str = "", include_dismissed: bool = False):
+    """date 空 = 今天(北京时间)。默认只返回没收起的; include_dismissed=true 连收起的一起返回(dismissed 字段区分)。"""
+    return await watcher.list_findings(date or None, include_dismissed)
 
 
 @router.post("/findings/{finding_id}/dismiss")
@@ -19,6 +19,22 @@ async def dismiss(finding_id: int):
     if not await watcher.dismiss(finding_id):
         raise HTTPException(404, "没有这条发现")
     return {"ok": True}
+
+
+@router.post("/findings/{finding_id}/undismiss")
+async def undismiss(finding_id: int):
+    if not await watcher.undismiss(finding_id):
+        raise HTTPException(404, "没有这条发现")
+    return {"ok": True}
+
+
+@router.post("/run/{detector}")
+async def run_detector(detector: str):
+    """手动重跑一个检测器(不看时间窗) → 该检测器最新的运行记录(同 /health 的 detectors 元素); 不认识的 id 404。"""
+    r = await watcher.rerun(detector)
+    if r.get("error"):
+        raise HTTPException(404, r["error"])
+    return r
 
 
 @router.post("/findings/{finding_id}/dig")

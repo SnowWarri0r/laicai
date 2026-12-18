@@ -1197,6 +1197,32 @@ SCHEDULE = (
 FAST = ("vwap_break", "etf_burst", "market_ebb")              # 由 intraday_loop 每分钟跑, watcher_loop 跳过
 
 
+async def rerun(det: str) -> dict:
+    """页面手动重跑一个检测器(不看时间窗)。核对券商现金会清掉当天的读取次数与缓存, 重新去读一次。
+    返回该检测器最新的运行记录; 不认识的 id 返回 {"error"}。"""
+    from services import watch_health
+    fn = next((f for d, _l, _lo, _hi, _a, f in SCHEDULE if d == det), None)
+    if fn is None:
+        return {"error": f"没有检测器 {det}"}
+    if det == "books_drift":
+        _cash_day.clear()
+    fresh = await watch_health.run_tracked(det, fn)
+    if isinstance(fresh, list) and fresh:
+        asyncio.create_task(_dig(fresh))
+    st = await watch_health.status()
+    return next((d for d in st["detectors"] if d["detector"] == det), {})
+
+
+async def undismiss(finding_id: int) -> bool:
+    db = await get_db()
+    try:
+        cur = await db.execute("UPDATE watch_finding SET dismissed = 0 WHERE id = ?", (finding_id,))
+        await db.commit()
+        return cur.rowcount > 0
+    finally:
+        await db.close()
+
+
 async def watcher_loop():
     """每 10 分钟。A 股交易日: 9:00~20:00 看新买入与临近解禁; 15:05~20:00 看持仓与观察池的尾盘拉升/收盘封板;
     14:30~14:57 看持仓离严重异动红线多远; 9:00~20:00 看持仓与观察池在不在重点监控名单; 15:20~20:00 核现金; 16:45~20:00 看持仓与观察池的排雷命中(私仓收盘任务写完当日标记后)。

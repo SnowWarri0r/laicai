@@ -134,7 +134,7 @@ async def status(now: datetime | None = None) -> dict:
         active = trading or any_day
         p = judge(r, lo, hi, active, now)
         if p:
-            problems.append({"who": label, "text": p})
+            problems.append({"who": label, "text": p, "detector": det})
         dets.append({"detector": det, "label": label, "window": f"{_hm(lo)}~{_hm(hi)}" + ("" if any_day else " 交易日"),
                      "active_today": active, "last_at": (r or {}).get("last_at"), "outcome": (r or {}).get("outcome"),
                      "n_new": (r or {}).get("n_new"), "note": (r or {}).get("note") or "", "alert": (r or {}).get("alert") or "",
