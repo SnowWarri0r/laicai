@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { fetchJSON } from '../hooks/useApi'
 import { MiniMarkdown } from './askShared'
+import { priceColor } from '../helpers'
 
 // 盯盘员(services/watcher.py): 顶栏一个按钮, 点开是盖在内容上的面板, 不占内容区。
 // 按钮上的数字 = 没看过的发现; 有需留意(warn)的没看过就高亮; 自检有异常(services/watch_health.py)加红点。
@@ -8,8 +9,10 @@ import { MiniMarkdown } from './askShared'
 const OUTCOME = { ok: '跑成', skipped: '跳过', error: '出错' }
 const TAG = {
   fresh_buy: '新买入', risk_hits: '排雷', tail_pull: '尾盘', sealed_close: '封板', unlock_soon: '解禁',
-  fund_est_miss: '基金估值', fund_drop: '基金跌幅', books_drift: '对账', redline: '异动红线', etf_burst: 'ETF爆量', market_ebb: '情绪退潮', note_check: '结论核对', key_monitor: '重点监控', scheduled: '预约', notice: '公告', vwap_break: '均价线',
+  fund_est_miss: '基金估值', fund_drop: '基金跌幅', books_drift: '对账', redline: '异动红线', etf_burst: 'ETF爆量', market_ebb: '盘面情绪', note_check: '结论核对', key_monitor: '重点监控', scheduled: '预约', notice: '公告', vwap_break: '均价线',
 }
+const HZ = [['30', '30 分钟后'], ['close', '当天收盘'], ['d1', '下一交易日'], ['d5', '5 个交易日后']]
+const pct = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(2)}%`)
 const SEEN_KEY = 'watch_seen_ids'
 const hhmm = (iso) => (iso ? iso.slice(5, 16).replace('T', ' ') : '—')
 const digging = (f) => f.dig_status === 'queued' || f.dig_status === 'running'
@@ -48,6 +51,7 @@ function Finding({ f, onDig, onDismiss }) {
         {digging(f) && <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />正在查原因</span>}
       </div>
       {detail && rest && <div className="pl-3 mt-1 text-[11.5px] text-text-dim whitespace-pre-line">{rest}</div>}
+      <AfterLine o={f.outcome} />
       {f.dig_status === 'done' && f.dig_result && (
         <div className="ml-3 mt-1.5 pl-2 border-l-2 border-accent/40">
           <button onClick={() => setWhy(v => !v)} className="text-left text-[11.5px] text-text-dim hover:text-text cursor-pointer">
@@ -61,11 +65,75 @@ function Finding({ f, onDig, onDismiss }) {
   )
 }
 
+// 提醒之后的走势(services/watch_outcome.py): 收盘后补, 个股带相对大盘
+function AfterLine({ o }) {
+  const hs = HZ.filter(([k]) => o?.returns?.[k])
+  if (!hs.length) return null
+  return (
+    <div className="pl-3 mt-1 text-[10.5px] text-text-muted flex flex-wrap gap-x-3">
+      <span>{o.target === 'MKT' ? '之后大盘' : '之后'}</span>
+      {hs.map(([k, lab]) => {
+        const r = o.returns[k]
+        return (
+          <span key={k}>{lab} <span className={`font-mono ${priceColor(r.ret)}`}>{pct(r.ret)}</span>
+            {r.excess != null && <span className="font-mono"> (相对大盘 {pct(r.excess)})</span>}</span>
+        )
+      })}
+    </div>
+  )
+}
+
+// 各检测器提醒之后的涨跌统计; 末行是同期所有交易日收盘之后的大盘, 用来对照
+function OutcomeStats({ d }) {
+  if (!d) return <div className="mt-1 text-[11px] text-text-muted">加载中</div>
+  if (!d.detectors.length) return <div className="mt-1 text-[11px] text-text-muted">还没有记下的提醒走势, 收盘后 15:10 起补</div>
+  const cell = (h, market) => h
+    ? (
+      <span title={`中位数 ${pct(h.median)} · ${h.n} 条`}>
+        <span className={`font-mono ${priceColor(h.mean)}`}>{pct(h.mean)}</span>
+        <span className="text-text-muted"> 涨{h.up}%</span>
+        {!market && h.excess_mean != null && <div className="font-mono text-text-muted">相对 {pct(h.excess_mean)}</div>}
+      </span>)
+    : <span className="text-text-muted">—</span>
+  return (
+    <div className="mt-1">
+      <table className="w-full text-[11px] text-text-dim">
+        <thead><tr className="text-text-muted text-left">
+          <th className="font-normal py-0.5 pr-2">提醒</th><th className="font-normal pr-2">条数</th>
+          {HZ.map(([k, lab]) => <th key={k} className="font-normal pr-2">{lab}</th>)}
+        </tr></thead>
+        <tbody>
+          {d.detectors.map(x => (
+            <tr key={x.detector} className="align-top">
+              <td className="py-0.5 pr-2 whitespace-nowrap">{TAG[x.detector] || x.label}{x.market && <span className="text-text-muted"> · 大盘</span>}</td>
+              <td className="pr-2 font-mono">{x.n}</td>
+              {HZ.map(([k]) => <td key={k} className="pr-2 whitespace-nowrap">{cell(x.horizons[k], x.market)}</td>)}
+            </tr>
+          ))}
+          <tr className="align-top border-t border-border-subtle">
+            <td className="py-0.5 pr-2 whitespace-nowrap text-text-muted">对照: 任意交易日后的大盘</td>
+            <td className="pr-2 font-mono">{d.baseline?.d1?.n ?? '—'}</td>
+            <td className="pr-2 text-text-muted">—</td><td className="pr-2 text-text-muted">—</td>
+            <td className="pr-2 whitespace-nowrap">{cell(d.baseline?.d1, true)}</td>
+            <td className="pr-2 whitespace-nowrap">{cell(d.baseline?.d5, true)}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div className="mt-1 text-[10.5px] text-text-muted leading-relaxed">
+        {d.since} 起的提醒。均值后是上涨占比, 个股下行是相对大盘(上证A指与深证综指平均)。盘前盘后的提醒从收盘价算起, 只有下一交易日与 5 日两栏;
+        同一只股票同一天的同类提醒只算一次。只是事后记录, 样本少时看不出规律。
+      </div>
+    </div>
+  )
+}
+
 export default function WatchFindings() {
   const [items, setItems] = useState([])
   const [health, setHealth] = useState(null)
   const [open, setOpen] = useState(false)
   const [showHealth, setShowHealth] = useState(false)
+  const [showStats, setShowStats] = useState(false)
+  const [stats, setStats] = useState(null)
   const [seen, setSeen] = useState(readSeen)
 
   const load = () => {
@@ -142,6 +210,13 @@ export default function WatchFindings() {
               <button onClick={() => setShowHealth(v => !v)} className="text-[10.5px] text-text-muted hover:text-text cursor-pointer">
                 运行状态 {showHealth ? '收起' : '展开'}
               </button>
+              <button onClick={() => {
+                if (!showStats) fetchJSON('/api/watch/outcomes').then(setStats).catch(() => setStats({ detectors: [] }))
+                setShowStats(v => !v)
+              }} className="ml-4 text-[10.5px] text-text-muted hover:text-text cursor-pointer">
+                提醒之后的走势 {showStats ? '收起' : '展开'}
+              </button>
+              {showStats && <OutcomeStats d={stats} />}
               {showHealth && health && (
                 <table className="mt-1 w-full text-[11px] text-text-dim">
                   <thead><tr className="text-text-muted text-left">

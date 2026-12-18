@@ -211,3 +211,17 @@ def fetch(d8: str, pools=("zt", "zb", "dt", "prev")) -> dict:
         out[p], src[p] = rows, used
     out["source"] = src
     return out
+
+
+def fill_industry(zt: list[dict]) -> None:
+    """同花顺涨停池不带所属行业: 用全 A 行业表(东财行业, 1h 缓存)补上, 补不上的留空。"""
+    if all(r.get("industry") for r in zt):
+        return
+    try:
+        from services.etf_xray import industry_map
+        imap = industry_map()
+    except Exception:  # noqa: BLE001
+        return
+    for r in zt:
+        if not r.get("industry") and r.get("code") in imap:
+            r["industry"] = imap[r["code"]][1] or None

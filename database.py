@@ -500,6 +500,19 @@ CREATE TABLE IF NOT EXISTS watch_finding (
 );
 CREATE INDEX IF NOT EXISTS idx_watch_finding_date ON watch_finding(date);
 
+-- 盯盘员提醒的事后走势(见 services/watch_outcome.py): 提醒那一刻的价格与之后几个时点, 收盘后逐步补齐。
+-- target = 个股代码, 或 MKT(全市场提醒, 用上证A指与深证综指的平均); bench_* = 同时点的大盘(两指数平均, 以 bench_0 为 1 归一)。
+CREATE TABLE IF NOT EXISTS watch_outcome (
+    finding_id INTEGER PRIMARY KEY,
+    target TEXT NOT NULL,
+    anchor_day TEXT NOT NULL,                  -- 起点所在交易日
+    anchor_time TEXT DEFAULT '',               -- 盘中提醒的起点时刻 HH:MM; 盘前盘后的提醒为空(起点取收盘价)
+    p0 REAL, p30 REAL, p_close REAL, p_d1 REAL, p_d5 REAL,
+    b0 REAL, b30 REAL, b_close REAL, b_d1 REAL, b_d5 REAL,
+    done INTEGER DEFAULT 0,                    -- 各时点都补齐(或确认取不到)
+    updated_at TEXT
+);
+
 -- 盯盘员自检(见 services/watch_health.py): 每个检测器最近一次运行。
 CREATE TABLE IF NOT EXISTS watch_health (
     detector TEXT PRIMARY KEY,

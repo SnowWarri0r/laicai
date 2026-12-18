@@ -510,15 +510,18 @@ Background detectors watch your holdings, your watchlist and the whole market. F
 | Funds | **Estimate miss**: published NAV deviates from the regression estimate by more than 3× the fund's historical error | Daily 9:00–23:00 |
 | | **Drawdown**: daily or 5-day decline in the fund's worst 1% / 2% over two years | Daily 9:00–23:00 |
 | Whole market | **Broad ETF volume burst**: 5-minute turnover of large CSI 300 / CSI 500 / CSI 1000 ETFs reaches 8× the same slot's average | Every minute 9:40–14:57 |
-| | **Sentiment ebb**: within 15 minutes, limit-downs rise by ≥ 15, the failed-limit rate by ≥ 20 points, or ≥ 3 more of yesterday's 2+ day limit-up streaks fall over 7% | Every 5 minutes 9:35–14:55 |
+| | **Market sentiment**: clear 15-minute changes in the limit-up/limit-down picture in both directions, ebb (more limit-downs, higher failed-limit rate, yesterday's streak leaders falling hard) and recovery (fewer limit-downs, lower failed-limit rate, streak leaders resealing or recovering from deep losses); also first crossings of limit-down count, failed-limit rate and yesterday's limit-ups' average return, floor-to-ceiling moves, and the leading sector (most limit-ups) changing ≥ 3 times within about an hour | Every 5 minutes 9:35–14:55 |
 
 - **Follow-up digging**: new findings pass program rules, then a lightweight model decides whether to investigate; if so, a background sub-agent looks for the cause and attaches it to the finding, or stays silent if nothing is found. "查原因" (find cause) can also be triggered manually.
 - **Self-check**: every detector run is recorded (completed / skipped with reason / failed), and missed runs, repeated failures and data anomalies are flagged at the top of the panel.
+- **What happened after**: after the close, each finding gets the return 30 minutes later, at that day's close, at the next trading day's close and 5 trading days later (stocks also relative to the market). The bottom of the panel summarizes this per detector next to the market after any trading day over the same period, showing what usually followed each detector's findings.
 
 <details>
 <summary><b>Thresholds and setup</b></summary>
 
-- The two whole-market detectors are calibrated on history to fire about one day a month each: the ETF burst on tick data since 2018 (frequency since 2024), the sentiment ebb on per-slot counts rebuilt from market-wide 5-minute bars since mid-2024 (ST, Beijing exchange and new listings excluded). Both state the change only.
+- The two whole-market detectors are calibrated on history so that each item fires about one to two days a month: the ETF burst on tick data since 2018 (frequency since 2024), market sentiment on per-slot counts rebuilt from market-wide 5-minute bars since mid-2024 (ST, Beijing exchange and new listings excluded). Both state the change only.
+- Market-sentiment thresholds: within 15 minutes, limit-downs up ≥ 15 / down ≥ 10, failed-limit rate up ≥ 20 / down ≥ 15 points, and among yesterday's 2+ day streaks ≥ 3 more falling over 7% / ≥ 3 more resealing after breaking / ≥ 2 more back above yesterday's close after falling over 7%; from 9:45, ≥ 50 limit-downs, a failed-limit rate ≥ 55% and yesterday's limit-ups averaging ≤ -1.5% are each recorded once a day.
+- "What happened after" uses TDX 1-minute and daily bars, with the market as the average of the SSE A-share and SZSE composite indices; findings outside trading hours start from the close. Same-day findings of one type on one stock count once in the summary.
 - Same-day new buys merge into one finding; limit closes distinguish one-price limits; each conclusion condition is recorded once; watchlist findings rank after holdings.
 - Books drift requires `watch_cash_cmd` in the local `config.py`: a command that prints the broker's available cash. Because it is executed, it is read only from the local config file and never stored in the database.
 
@@ -605,7 +608,7 @@ The log line `TDX 数据源已启用` confirms the connection.
 
 <h3 id="ths-financial-data">THS financial data</h3>
 
-The limit-up, failed-limit-up, limit-down and previous-limit-up pools come first from the [THS (Tonghuashun) financial data service](https://github.com/HiThink-Tech/Financial-API); the sentiment gauge, the sentiment cycle and the watcher's sentiment-ebb detector all use them. Without a key, or when a request fails, each pool falls back to Eastmoney's limit-up pools with the same scope (ST excluded).
+The limit-up, failed-limit-up, limit-down and previous-limit-up pools come first from the [THS (Tonghuashun) financial data service](https://github.com/HiThink-Tech/Financial-API); the sentiment gauge, the sentiment cycle and the watcher's market-sentiment detector all use them. Without a key, or when a request fails, each pool falls back to Eastmoney's limit-up pools with the same scope (ST excluded).
 
 ```bash
 # .env (ignored by git)
@@ -775,7 +778,8 @@ licai/
 │   ├── abnormal_move       # abnormal-move deviation
 │   ├── topbottom           # top-bottom line position
 │   ├── etf_burst           # broad ETF intraday volume burst
-│   ├── market_ebb          # intraday sentiment-ebb frame deltas
+│   ├── market_ebb          # intraday sentiment frames (ebb and recovery, levels, sector rotation)
+│   ├── watch_outcome       # what happened after watcher findings
 │   ├── limit_pools         # limit-up / failed / limit-down pools (THS first, Eastmoney fallback)
 │   ├── key_monitor         # exchange key-monitoring list
 │   ├── rule_library        # trading rule library (incl. my rules, external research)

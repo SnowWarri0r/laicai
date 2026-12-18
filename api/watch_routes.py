@@ -33,6 +33,13 @@ async def dig(finding_id: int):
     return r
 
 
+@router.get("/outcomes")
+async def outcomes():
+    """各检测器提醒之后的涨跌统计(services/watch_outcome.py)。"""
+    from services.watch_outcome import stats
+    return await stats()
+
+
 @router.get("/health")
 async def health():
     """盯盘员自检: {checked_at, problems: [{who, text}], detectors: [{detector, label, window, last_at, outcome, note, alert, problem, ...}]}"""

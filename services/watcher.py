@@ -35,8 +35,10 @@ key 是去重键(检测器 + 标的 + 状态), 同一 key 只记一次; 状态�
   etf_burst    几只宽基 ETF 的 5 分钟成交额合计达到前 10 日同时段均值 RATIO 倍(services.etf_burst), 9:40~14:57 每分钟看。
   note_check   个股档案里带结构化条件的结论(services.note_checks): 交易日 9:35~20:00 每 10 分钟用行情核对推翻 / 验证条件,
                命中记一条并写回档案条目(check_hit), 问答引用这条结论前先核对; 每个条件只记一次。
-  market_ebb   全市场情绪退潮帧差(services.market_ebb): 9:35~14:55 每 5 分钟拍一帧跌停 / 炸板率 / 昨日连板股大跌家数,
-               与 15 分钟前比, 跌停增 ≥ DT_JUMP、炸板率升 ≥ ZBL_JUMP 个百分点或高标大跌新增 ≥ CRASH_JUMP 家各记一条(每项每半小时至多一条)。
+  market_ebb   全市场情绪帧差(services.market_ebb): 9:35~14:55 每 5 分钟拍一帧涨跌停盘面。与 15 分钟前比的退潮与回暖
+               (跌停增减、炸板率升降、昨日连板股大跌 / 回封 / 深水翻红)每项每半小时至多一条; 跌停家数、炸板率、昨日涨停溢价的
+               绝对水位首次越线每天一条; 地天板逐只一条; 主线(涨停最多的行业)约 1 小时内切换 ≥ 3 次每半小时至多一条。
+  outcomes     不产生提醒: 15:10~15:25 给最近的提醒补事后走势(services.watch_outcome), 页面按检测器统计提醒之后的涨跌。
 新记下的发现交给 watch_dig 判断要不要派子 agent 查原因, 查到补充挂在那条发现下(dig_status / dig_result)。
 每次运行由 watch_health 记一笔; 检测器跳过时 raise Skip(原因), 页面与 agent 据此区分「没事」「跳过」「出错」。
 """
@@ -137,6 +139,13 @@ async def list_findings(date: str | None = None, include_dismissed: bool = False
         if r.get("dig_status") != "done":       # 只有查到补充的才给正文; 没补充的不出声
             r["dig_result"] = ""
     rows.sort(key=lambda r: r["evidence"].get("scope") == "watchlist")      # 持仓的在前, 各自按写入顺序
+    try:
+        from services.watch_outcome import for_findings
+        oc = await for_findings([r["id"] for r in rows])
+        for r in rows:
+            r["outcome"] = oc.get(r["id"])
+    except Exception as e:  # noqa: BLE001
+        print(f"[watcher] 读提醒事后走势失败: {e}")
     out = {"date": date, "items": rows}
     if date == today():
         from services.watch_health import status
@@ -1028,23 +1037,40 @@ async def check_etf_burst() -> list[dict]:
 
 _EBB_TEXT = {
     "dt": ("跌停家数 15 分钟内扩大", lambda e: f"{e['from']}~{e['to']} 跌停由 {e['prev']} 家增至 {e['cur']} 家(+{e['delta']})"),
+    "dt_drop": ("跌停家数 15 分钟内减少", lambda e: f"{e['from']}~{e['to']} 跌停由 {e['prev']} 家减至 {e['cur']} 家(-{e['delta']})"),
     "zbl": ("炸板率 15 分钟内骤升", lambda e: f"{e['from']}~{e['to']} 炸板率由 {e['prev']:.0f}% 升至 {e['cur']:.0f}%(+{e['delta']:.0f} 个百分点, 现涨停 {e['zt']} 家、炸板 {e['zb']} 家)"),
+    "zbl_drop": ("炸板率 15 分钟内骤降", lambda e: f"{e['from']}~{e['to']} 炸板率由 {e['prev']:.0f}% 降至 {e['cur']:.0f}%(-{e['delta']:.0f} 个百分点, 现涨停 {e['zt']} 家、炸板 {e['zb']} 家)"),
     "crash": ("昨日连板股盘中大跌", lambda e: f"{e['from']}~{e['to']} 昨日 2 连板以上的股票新增 {e['delta']} 家盘中跌超 7%(今天累计 {e['cur']} 家)"),
+    "reseal": ("昨日连板股炸板后回封", lambda e: f"{e['from']}~{e['to']} 昨日 2 连板以上的股票新增 {e['delta']} 家炸板后回封(今天累计 {e['cur']} 家)"),
+    "repair": ("昨日连板股深水翻红", lambda e: f"{e['from']}~{e['to']} 昨日 2 连板以上、今天跌过 7% 的股票新增 {e['delta']} 家翻红(今天累计 {e['cur']} 家)"),
+    "dt_level": ("跌停家数达到 50 家", lambda e: f"{e['to']} 跌停 {e['cur']} 家, 今天首次达到 50 家"),
+    "zbl_level": ("炸板率达到 55%", lambda e: f"{e['to']} 炸板率 {e['cur']:.0f}%(涨停 {e['zt']} 家、炸板 {e['zb']} 家), 今天首次达到 55%"),
+    "prem_level": ("昨日涨停股平均跌幅达到 1.5%", lambda e: f"{e['to']} 昨日涨停股平均涨幅 {e['cur']:+.2f}%, 今天首次低于 -1.5%"),
+    "ditian": ("地天板", lambda e: f"{e['name']}({e['code']}) 今天先封跌停、{e['to']} 前后封上涨停"),
+    "rotation": ("主线频繁切换", lambda e: f"{e['from']}~{e['to']} 涨停最多的行业换了 {e['delta']} 次: {' → '.join(e['path'])}"),
 }
-_EBB_RATE = {"dt": "1.2", "zbl": "1.3", "crash": "1.4"}
+_EBB_RATE = {"dt": "1.2", "dt_drop": "1.1", "zbl": "1.3", "zbl_drop": "1.8", "crash": "1.4", "reseal": "1.8",
+             "repair": "1.1", "dt_level": "1.3", "zbl_level": "1.3", "prem_level": "1.2", "ditian": "1.8", "rotation": "2.2"}
+_EBB_DAILY = ("dt_level", "zbl_level", "prem_level")     # 每天至多一条
 
 
 def market_ebb_finding(e: dict, date: str) -> dict:
-    """market_ebb 的一个帧差事件 → 发现(市场层面, 不挂个股)。"""
-    title, fmt = _EBB_TEXT[e["kind"]]
+    """market_ebb 的一个事件 → 发现(市场层面; 地天板挂到那只股票上)。"""
+    kind = e["kind"]
+    title, fmt = _EBB_TEXT[kind]
     summary = fmt(e)
     h, m = map(int, e["to"].split(":"))
     bucket = f"{h:02d}:{0 if m < 30 else 30:02d}"
+    key = (f"market_ebb::{date}::{kind}" if kind in _EBB_DAILY
+           else f"market_ebb::{date}::ditian::{e['code']}" if kind == "ditian"
+           else f"market_ebb::{date}::{kind}::{bucket}")
     names = e.get("names") or []
     body = (f"{summary}。" + (f"新增的有: {'、'.join(names[:8])}。" if names else "")
-            + "口径为东财涨停 / 炸板 / 跌停 / 昨日涨停池, 不含 ST、北交所与新股; "
-            f"按 2024 年下半年起全市场 5 分钟线还原, 这一档平均每月约 {_EBB_RATE[e['kind']]} 天出现。只陈述盘面变化, 不推断后市。")
-    return {"key": f"market_ebb::{date}::{e['kind']}::{bucket}", "detector": "market_ebb", "code": "", "name": "全市场",
+            + "口径为涨停 / 炸板 / 跌停 / 昨日涨停池(同花顺为主、东财兜底), 不含 ST、北交所与新股"
+            + ("; 主线指涨停家数最多的东财行业" if kind == "rotation" else "")
+            + f"。按 2024 年下半年起全市场 5 分钟线还原, 这一档平均每月约 {_EBB_RATE[kind]} 天出现。只陈述盘面变化, 不推断后市。")
+    return {"key": key, "detector": "market_ebb", "code": e.get("code") or "",
+            "name": e.get("name") if kind == "ditian" else "全市场",
             "level": "info", "title": title, "summary": summary, "body": body,
             "evidence": {k: v for k, v in e.items() if k != "names"} | ({"names": names[:12]} if names else {})}
 
@@ -1058,13 +1084,27 @@ async def check_market_ebb() -> list[dict]:
     date = today()
     frame = await me.snapshot(date, t)
     if frame is None:
-        raise Skip("拿不到东财涨停池系数据")
+        raise Skip("拿不到涨停池系数据")
     evs = me.window_events(date, frame)
     rate = me.zbl(frame)
     note(f"跌停 {frame['dt']} 家, 涨停 {frame['zt']} 炸板 {frame['zb']}"
-         + (f"(炸板率 {rate:.0f}%)" if rate is not None else "") + f", 昨日连板股大跌累计 {frame['crash_n']} 家"
+         + (f"(炸板率 {rate:.0f}%)" if rate is not None else "")
+         + f", 昨日连板股 大跌 {frame['crash_n']} / 回封 {frame['reseal_n']} / 翻红 {frame['repair_n']} 家"
+         + (f", 昨日涨停溢价 {frame['prem']:+.2f}%" if frame.get("prem") is not None else "")
+         + (f", 主线 {frame['leader']}({frame['leader_n']} 家涨停)" if frame.get("leader") else "")
          + (f"; 触发 {len(evs)} 项" if evs else ""))
     return await record([market_ebb_finding(e, date) for e in evs], date) if evs else []
+
+
+async def check_outcomes() -> list[dict]:
+    """收盘后给最近的提醒补事后走势(services.watch_outcome), 不产生新提醒。"""
+    import services.tdx_client as tdx
+    from services import watch_outcome
+    if not tdx.is_enabled():
+        raise Skip("TDX 数据源没启用, 取不到 1 分钟线与日线", expected=True)
+    r = await watch_outcome.fill()
+    note(f"新记 {r['added']} 条, 更新 {r['updated']} 条, 还有 {r['pending']} 条等后面的交易日补齐")
+    return []
 
 
 def note_check_finding(note: dict, i: int, c: dict, actual: str, date: str) -> dict:
@@ -1151,7 +1191,8 @@ SCHEDULE = (
     ("notice", "公告", 480, 1380, True, check_notices),
     ("vwap_break", "冲高后跌破均价线", 600, 900, False, check_vwap_breaks),
     ("etf_burst", "宽基 ETF 盘中爆量", 580, 897, False, check_etf_burst),
-    ("market_ebb", "情绪退潮帧差", 575, 895, False, check_market_ebb),
+    ("market_ebb", "盘面情绪帧差", 575, 895, False, check_market_ebb),
+    ("outcomes", "提醒事后走势记账", 910, 925, False, check_outcomes),
 )
 FAST = ("vwap_break", "etf_burst", "market_ebb")              # 由 intraday_loop 每分钟跑, watcher_loop 跳过
 

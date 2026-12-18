@@ -1038,20 +1038,6 @@ def _zt_group(r: dict) -> str | None:
     return re.split(r"[+＋、,，/]", reason)[0].strip() or None
 
 
-def _fill_industry(zt: list[dict]) -> None:
-    """同花顺涨停池不带所属行业: 用全 A 行业表(东财行业, 1h 缓存)补上, 补不上就留给涨停原因归组。"""
-    if all(r.get("industry") for r in zt):
-        return
-    try:
-        from services.etf_xray import industry_map
-        imap = industry_map()
-    except Exception:  # noqa: BLE001
-        return
-    for r in zt:
-        if not r.get("industry") and r.get("code") in imap:
-            r["industry"] = imap[r["code"]][1] or None
-
-
 def _fetch_sentiment_sync():
     import os
     for k in list(os.environ):
@@ -1071,7 +1057,8 @@ def _fetch_sentiment_sync():
     if pools is None:
         return None
     zt, zb, dt_pool, prev = pools["zt"], pools["zb"] or [], pools["dt"] or [], pools["prev"]
-    _fill_industry(zt)
+    from services.limit_pools import fill_industry
+    fill_industry(zt)
 
     n_zt, n_dt, n_zb = len(zt), len(dt_pool), len(zb)
     zbl_rate = round(n_zb / (n_zt + n_zb) * 100) if (n_zt + n_zb) else 0
@@ -1516,7 +1503,8 @@ def _fetch_sentiment_detail_sync():
             break
     if pools is None:
         return None
-    _fill_industry(pools["zt"])
+    from services.limit_pools import fill_industry
+    fill_industry(pools["zt"])
 
     zt_list = [{
         "name": str(r.get("name") or ""),
