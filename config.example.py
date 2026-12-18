@@ -10,8 +10,10 @@ class Config:
     # --- 数据库 ---
     db_path: str = "portfolio.db"
 
-    # 盯盘员 books_drift: 输出券商可用金额(一个数)的本机命令; 空 = 不核对。会被执行, 只在这里配置
-    watch_cash_cmd: str = ""
+    # 盯盘员账本核对(格式见 services/broker_sync.py)。三条都是本机命令, 会被执行, 只在这里配置; 空 = 不做这一项
+    watch_cash_cmd: str = ""      # 券商快照: 一个数(可用金额), 或带持仓的 JSON
+    watch_trades_cmd: str = ""    # 当日成交: 加参数 plan 试算 / apply 导入
+    watch_jgd_cmd: str = ""       # 交割单: 加参数 plan 试算 / apply 写入
 
     # --- 行情刷新 ---
     quote_cache_ttl: int = 5         # 实时报价缓存秒数

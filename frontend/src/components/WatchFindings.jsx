@@ -8,7 +8,7 @@ import { priceColor } from '../helpers'
 // 每条发现只显示标题和一句结论(summary), 明细(body)与查到的原因(services/watch_dig.py)点开才展开。
 const TAG = {
   fresh_buy: '新买入', risk_hits: '排雷', tail_pull: '尾盘', sealed_close: '封板', unlock_soon: '解禁',
-  fund_est_miss: '基金估值', fund_drop: '基金跌幅', books_drift: '对账', redline: '异动红线', etf_burst: 'ETF爆量', market_ebb: '盘面情绪', note_check: '结论核对', key_monitor: '重点监控', scheduled: '预约', notice: '公告', vwap_break: '均价线',
+  fund_est_miss: '基金估值', fund_drop: '基金跌幅', books_drift: '对账', jgd_review: '交割单', redline: '异动红线', etf_burst: 'ETF爆量', market_ebb: '盘面情绪', note_check: '结论核对', key_monitor: '重点监控', scheduled: '预约', notice: '公告', vwap_break: '均价线',
 }
 const HZ = [['30', '30 分钟'], ['close', '当天收盘'], ['d1', '次日'], ['d5', '5 日']]
 const STAT_HZ = HZ.slice(1)        // 统计表不列 30 分钟: 只有盘中几类提醒有, 样本太少
@@ -16,6 +16,8 @@ const pct = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(2)}%`)
 const SEEN_KEY = 'watch_seen_ids'
 const digging = (f) => f.dig_status === 'queued' || f.dig_status === 'running'
 const canDig = (f) => f.diggable && ['', 'skipped', 'failed', 'interrupted'].includes(f.dig_status || '')
+// 提醒上可执行的操作(services/watcher.act); 点了才写账本
+const ACTION = { import_trades: '导入这几笔', sync_cash: '按券商同步现金', apply_jgd: '按交割单写入' }
 const firstLine = (s) => (s || '').split('\n').find(l => l.trim()) || ''
 const plain = (s) => s.replace(/\*\*|__|`|^#+\s*/g, '').replace(/^结论[:：]\s*/, '').replace(/\[(实测|联网)[^\]]*\]/g, '')
 
@@ -23,8 +25,17 @@ function readSeen() {
   try { return new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')) } catch { return new Set() }
 }
 
-function Finding({ f, onDig, onDismiss, onRestore }) {
+function Finding({ f, onDig, onDismiss, onRestore, onDone }) {
   const [detail, setDetail] = useState(false)
+  const [acting, setActing] = useState(false)
+  const action = !f.dismissed && ACTION[f.evidence?.action]
+  const runAction = () => {
+    setActing(true)
+    fetchJSON(`/api/watch/findings/${f.id}/act`, { method: 'POST' })
+      .then(d => onDone(d.message || '完成'))
+      .catch(e => onDone(`没做成: ${e.message}`))
+      .finally(() => setActing(false))
+  }
   const [why, setWhy] = useState(false)
   const watch = f.title.startsWith('观察池 ')
   const title = watch ? f.title.slice(4) : f.title
@@ -49,6 +60,12 @@ function Finding({ f, onDig, onDismiss, onRestore }) {
       {summary && <div className="text-[12px] text-text mt-1 pl-3">{summary}</div>}
       <div className="pl-3 mt-1 flex items-center gap-3 text-[10.5px] text-text-muted">
         {rest && <button onClick={() => setDetail(v => !v)} className="hover:text-text cursor-pointer">{detail ? '收起明细' : '明细'}</button>}
+        {action && (
+          <button onClick={runAction} disabled={acting}
+            className="text-accent hover:underline cursor-pointer disabled:text-text-muted disabled:no-underline disabled:cursor-default">
+            {acting ? '处理中' : action}
+          </button>
+        )}
         {digging(f) && <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />正在查原因</span>}
       </div>
       {detail && rest && <div className="pl-3 mt-1 text-[11.5px] text-text-dim whitespace-pre-line">{rest}</div>}
@@ -127,6 +144,7 @@ export default function WatchFindings() {
   const [health, setHealth] = useState(null)
   const [open, setOpen] = useState(false)
   const [showFolded, setShowFolded] = useState(false)
+  const [flash, setFlash] = useState('')          // 最近一次操作的结果; 原提醒可能随之收起, 所以放在面板顶部
   const [rerun, setRerun] = useState({})          // detector -> 'running' | 结果说明
   const [showStats, setShowStats] = useState(false)
   const [stats, setStats] = useState(null)
@@ -204,6 +222,12 @@ export default function WatchFindings() {
               <span className="flex-1" />
               <button onClick={() => setOpen(false)} className="text-text-dim hover:text-text text-[16px] leading-none">×</button>
             </div>
+            {flash && (
+              <div className="px-3 py-1.5 border-b border-border-subtle text-[11.5px] text-text flex items-baseline gap-2">
+                <span className="flex-1">{flash}</span>
+                <button onClick={() => setFlash('')} className="text-[10.5px] text-text-muted hover:text-text cursor-pointer">知道了</button>
+              </div>
+            )}
             {problems.length > 0 && (
               <div className="px-3 py-2 bg-bear/8 border-b border-bear/30">
                 <div className="text-[11.5px] text-text">自检: {problems.length} 项检查今天没正常运行, 结果不可信</div>
@@ -224,7 +248,7 @@ export default function WatchFindings() {
             )}
             {active.length === 0
               ? <div className="px-3 py-4 text-[11.5px] text-text-muted">{folded.length ? '今天的提醒都收起了' : '今天还没有提醒'}</div>
-              : active.map(f => <Finding key={f.id} f={f} onDig={dig} onDismiss={dismiss} />)}
+              : active.map(f => <Finding key={f.id} f={f} onDig={dig} onDismiss={dismiss} onDone={(m) => { setFlash(m); load() }} />)}
             {folded.length > 0 && (
               <>
                 <button onClick={() => setShowFolded(v => !v)}

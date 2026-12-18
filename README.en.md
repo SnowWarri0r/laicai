@@ -480,7 +480,8 @@ Background detectors watch your holdings, your watchlist and the whole market. F
 
 | Area | Detector | Schedule |
 |---|---|---|
-| Ledger | **Books drift**: broker available cash differs from ledger cash, suggesting unsynced trades | After close |
+| Ledger | **Books drift**: compares each holding's share count with the broker; on a mismatch, lists the day's trades missing from the ledger, imports them on confirmation and syncs cash to the broker; when shares match and only cash differs, offers a cash sync | After close |
+| | **Settlement review**: a dry run over the last two weeks of settlement statements, listing actual fees to fill in, missing trades and share-count mismatches; writes on confirmation (mismatches are listed, never changed) | Weekly, after close |
 | | **New buys**: new A-share buys, with outcomes of your past buys in the same state | Trading days |
 | Holdings and watchlist | **VWAP break**: rallies above intraday VWAP, then breaks below and stays there | Every minute 10:00–15:00 |
 | | **Severe-move red line**: using the index's actual move today, has triggered a severe abnormal move or is within 3% of it | 14:30–14:57 |
@@ -506,7 +507,7 @@ Background detectors watch your holdings, your watchlist and the whole market. F
 - Market-sentiment thresholds: within 15 minutes, limit-downs up ≥ 15 / down ≥ 10, failed-limit rate up ≥ 20 / down ≥ 15 points, and among yesterday's 2+ day streaks ≥ 3 more falling over 7% / ≥ 3 more resealing after breaking / ≥ 2 more back above yesterday's close after falling over 7%; from 9:45, ≥ 50 limit-downs, a failed-limit rate ≥ 55% and yesterday's limit-ups averaging ≤ -1.5% are each recorded once a day.
 - "What happened after" uses TDX 1-minute and daily bars, with the market as the average of the SSE A-share and SZSE composite indices; findings outside trading hours start from the close. Same-day findings of one type on one stock count once in the summary.
 - Same-day new buys merge into one finding; limit closes distinguish one-price limits; each conclusion condition is recorded once; watchlist findings rank after holdings.
-- Books drift requires `watch_cash_cmd` in the local `config.py`: a command that prints the broker's available cash. Because it is executed, it is read only from the local config file and never stored in the database.
+- Books drift and the settlement review need three commands in the local `config.py`: `watch_cash_cmd` prints a broker snapshot (available cash, optionally with positions); `watch_trades_cmd` and `watch_jgd_cmd` dry-run and apply the day's trades and settlement statements. Output formats are in `services/broker_sync.py`. Because they are executed, they are read only from the local config file and never stored in the database.
 
 </details>
 
@@ -740,6 +741,7 @@ licai/
 │   ├── watcher             # watcher detectors
 │   ├── watch_dig           # watcher follow-up digging
 │   ├── watch_health        # watcher self-check
+│   ├── broker_sync         # ledger vs broker (snapshot, day trades, settlement statements)
 │   ├── position_ledger     # total cost incl. commission, stamp duty, transfer fee
 │   ├── trade_fills         # fill merging
 │   ├── exposure            # look-through exposure (with as_of)

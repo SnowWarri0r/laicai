@@ -33,13 +33,40 @@ def test_record_dedups_and_new_state_supersedes(db):
     assert asyncio.run(w.list_findings(d))["items"] == []
 
 
-def test_broker_cash_reads_number_and_fails_quietly():
-    assert asyncio.run(w._broker_cash("echo 12,345.67")) == 12345.67
-    assert asyncio.run(w._broker_cash("false")) is None                # 客户端没开: 非零退出
-    assert asyncio.run(w._broker_cash("echo 没有")) is None
-    v, why = asyncio.run(w._broker_cash_read("sh -c 'echo 窗口里读不到表, 客户端可能锁屏了 >&2; exit 4'"))
-    assert v is None and why == "窗口里读不到表, 客户端可能锁屏了"
-    assert asyncio.run(w._broker_cash_read("false"))[1] == "读取命令退出码 1"
+def test_broker_cmd_reads_number_json_and_fails_quietly():
+    from services import broker_sync as bs
+    assert asyncio.run(bs.run("echo 12,345.67"))[0] == 12345.67
+    v, _, _ = asyncio.run(bs.run("""echo '{"cash": 5, "positions": [{"code": "000001", "name": "虚构", "shares": 100}]}'"""))
+    assert bs.as_snapshot(v) == {"cash": 5.0, "positions": {"000001": {"name": "虚构", "shares": 100}}}
+    assert bs.as_snapshot(12.5) == {"cash": 12.5, "positions": None}
+    assert asyncio.run(bs.run("false"))[0] is None                   # 客户端没开: 非零退出
+    assert asyncio.run(bs.run("echo 没有"))[0] is None
+    v, why, code = asyncio.run(bs.run("sh -c 'echo 窗口里读不到表, 客户端可能锁屏了 >&2; exit 4'"))
+    assert v is None and why == "窗口里读不到表, 客户端可能锁屏了" and code == 4
+    assert asyncio.run(bs.run("false"))[1] == "命令退出码 1"
+
+
+def test_position_diffs_and_trades_explain_them():
+    from services import broker_sync as bs
+    broker = {"000001": {"name": "甲", "shares": 0}, "000002": {"name": "乙", "shares": 500}}
+    licai = {"000001": {"name": "甲", "shares": 100}, "000003": {"name": "丙", "shares": 200}}
+    d = bs.position_diffs(broker, licai)
+    assert [(x["code"], x["broker"], x["licai"]) for x in d] == [("000001", 0, 100), ("000002", 500, 0), ("000003", 0, 200)]
+    sells = [{"code": "000001", "side": "S", "shares": 100}, {"code": "000002", "side": "B", "shares": 500}]
+    assert not bs.explained(d, sells)                                # 丙还差 200
+    assert bs.explained(d[:2], sells)
+    assert not bs.explained(d[:1], sells)                            # 多出一只没差异的票的成交也算解释不了
+
+
+def test_position_finding_wording():
+    diffs = [{"code": "000001", "name": "甲", "broker": 0, "licai": 100}]
+    new = [{"code": "000001", "name": "甲", "side": "S", "shares": 100, "price": 10.0, "trade_time": "09:31"}]
+    f = w.position_finding(diffs, {"new": new}, "", "银河", "2026-01-05")
+    assert "1 笔成交还没录" in f["summary"] and f["evidence"]["action"] == "import_trades"
+    assert "09:31 卖出 甲 100 股" in f["body"]
+    g = w.position_finding(diffs, {"new": []}, "", "银河", "2026-01-05")
+    assert "更早的漏录" in g["summary"] and g["evidence"]["action"] == ""
+    assert "没读到当日成交" in w.position_finding(diffs, None, "没配置", "银河", "2026-01-05")["summary"]
 
 
 def test_cash_cmd_never_read_from_db(db, monkeypatch):
@@ -48,7 +75,7 @@ def test_cash_cmd_never_read_from_db(db, monkeypatch):
     asyncio.run(database.set_config("watch_cash_cmd", "touch /nonexistent/x"))
     asyncio.run(database.set_config("watch_cash_asset_id", "1"))
     ran = []
-    monkeypatch.setattr(w, "_broker_cash_read", lambda cmd: ran.append(cmd))
+    monkeypatch.setattr(w, "_broker_cash_run", lambda cmd: ran.append(cmd))
     with pytest.raises(w.Skip) as e:
         asyncio.run(w.check_books_drift())
     assert e.value.expected and ran == []
@@ -624,3 +651,36 @@ def test_key_monitor_findings_enter_and_ending():
     fs = w.key_monitor_findings("688489", "甲", {**item, "days_left": 1}, "2026-12-17")
     assert fs[1]["key"] == "key_monitor::688489::2026-12-18::ending" and "下一个交易日" in fs[1]["title"]
     assert w.key_monitor_findings("688489", "甲", {**item, "state": "recent"}, "2026-12-15") == []
+
+
+def test_books_drift_checks_positions_before_cash(db, monkeypatch):
+    from services import broker_sync as bs
+    asyncio.run(database.set_config("watch_cash_asset_id", "1"))
+    monkeypatch.setattr("config.config.watch_cash_cmd", "x", raising=False)
+    monkeypatch.setattr("config.config.watch_trades_cmd", "y", raising=False)
+
+    async def asset(_):
+        return {"name": "现金", "manual_value": 100.0, "broker": "某证券"}
+    monkeypatch.setattr("database.get_external_asset", asset)
+    w._cash_day.clear()
+
+    async def snap(cmd):
+        return {"cash": 900.0, "positions": [{"code": "000001", "name": "甲", "shares": 100}]}, "", 0
+    monkeypatch.setattr(w, "_broker_cash_run", snap)
+    plans = []
+
+    async def run(cmd, *args, timeout=0):
+        plans.append(args)
+        return {"new": [{"code": "000001", "name": "甲", "side": "B", "shares": 100, "price": 8.0}]}, "", 0
+    monkeypatch.setattr(bs, "run", run)
+    f = asyncio.run(w.check_books_drift())
+    assert f["evidence"]["action"] == "import_trades" and "甲" in f["title"]
+    asyncio.run(w.check_books_drift())
+    assert plans == [("plan",)]                                       # 同一份快照只读一次当日成交
+
+    async def no_pos(cmd):
+        return {"cash": 900.0, "positions": []}, "", 0
+    w._cash_day.clear()
+    monkeypatch.setattr(w, "_broker_cash_run", no_pos)
+    g = asyncio.run(w.check_books_drift())                             # 股数对上(都没有), 只剩现金差
+    assert g["evidence"]["action"] == "sync_cash" and "股数都对得上" in g["summary"]

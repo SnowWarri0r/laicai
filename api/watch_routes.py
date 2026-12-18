@@ -28,6 +28,15 @@ async def undismiss(finding_id: int):
     return {"ok": True}
 
 
+@router.post("/findings/{finding_id}/act")
+async def act(finding_id: int):
+    """执行提醒上的操作(导入当日成交 / 按券商同步现金 / 按交割单写入) → {ok, message}; 没有这条 404。"""
+    r = await watcher.act(finding_id)
+    if r.get("error"):
+        raise HTTPException(404, r["error"])
+    return r
+
+
 @router.post("/run/{detector}")
 async def run_detector(detector: str):
     """手动重跑一个检测器(不看时间窗) → 该检测器最新的运行记录(同 /health 的 detectors 元素); 不认识的 id 404。"""

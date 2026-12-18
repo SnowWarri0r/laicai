@@ -6,10 +6,13 @@ title 是标的与事件, summary 是一句话结论(页面只显示这一句, b
 key 是去重键(检测器 + 标的 + 状态), 同一 key 只记一次; 状态变了就换 key 记新的。
 
 检测器:
-  books_drift  券商可用金额与 licai 记的现金对不上 → 提醒有成交还没同步。每天读成一次券商金额后当天复用。
-               读券商可用金额的命令由本机 config.py 的 watch_cash_cmd 给(输出一个数); 它会被执行,
-               所以只放在本机配置文件里, 不进数据库(导入备份能写 app_config)。对照的现金资产 id 由
-               app_config.watch_cash_asset_id 给; 两者缺一不跑。命令失败(客户端没开)静默跳过。
+  books_drift  账本与券商核对(services.broker_sync)。券商快照每天读成一次后当天复用(页面「重跑」会重读)。
+               快照带持仓时逐只比股数: 对不上就取当日成交里 licai 缺的成交, 页面一键导入, 导入后现金按券商同步;
+               股数都对、只有现金差时提醒同步现金。三条命令(watch_cash_cmd / watch_trades_cmd / watch_jgd_cmd)
+               会被执行, 只放在本机 config.py, 不进数据库(导入备份能写 app_config)。对照的现金资产 id 由
+               app_config.watch_cash_asset_id 给, 它的券商(broker, 没填用 platform)决定比哪家券商的持仓。命令失败(客户端没开)静默跳过。
+  jgd_review   交割单核对: 每周一次(交易日 16:00 后), 试算近两周交割单 → 要补的手续费、漏录与股数对不上的,
+               页面确认后写入(股数对不上的只列出不改)。
   risk_hits    A 股持仓与观察池的排雷命中数 ≥ 2 且比上一交易日多(插件 risk_flags, 收盘后的当日文件出来才跑)。
   fresh_buy    成交流水里新出现的 A 股买入 → 你历史上同类买入之后的结果(entry_review.mirror) + 排雷命中。
                水位记在 app_config.watch_last_action_id; 第一次运行只记水位不产出, 免得把旧流水全报一遍。
@@ -46,7 +49,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import shlex
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -154,56 +156,75 @@ async def list_findings(date: str | None = None, include_dismissed: bool = False
 
 
 # ---------------- 检测器 ----------------
-async def _broker_cash_read(cmd: str) -> tuple[float | None, str]:
-    return (await _broker_cash_run(cmd))[:2]
+async def _broker_cash_run(cmd: str) -> tuple[object | None, str, int | None]:
+    """读券商快照 → (一个数或 JSON, 读不到的原因, 退出码), 见 services.broker_sync.run。"""
+    from services import broker_sync
+    return await broker_sync.run(cmd, timeout=CASH_TIMEOUT)
 
 
-async def _broker_cash_run(cmd: str) -> tuple[float | None, str, int | None]:
-    """跑配置的命令读券商可用金额 → (金额, 读不到的原因, 退出码)。命令非零退出时, 原因取它 stderr 的第一行
-    (读取脚本按情况写明: 客户端没开 / 导出失败 / 导出里没有可用金额), 没写就报退出码。"""
-    p = None
-    try:
-        p = await asyncio.create_subprocess_exec(*shlex.split(cmd), stdout=asyncio.subprocess.PIPE,
-                                                 stderr=asyncio.subprocess.PIPE)
-        out, err = await asyncio.wait_for(p.communicate(), timeout=CASH_TIMEOUT)
-    except asyncio.TimeoutError:
-        if p and p.returncode is None:
-            p.kill()
-        return None, f"读取命令 {CASH_TIMEOUT} 秒没返回(客户端界面卡住或无响应)", None
-    except OSError as e:
-        return None, f"读取命令跑不起来: {e}", None
-    if p.returncode != 0:
-        why = next((ln.strip() for ln in err.decode(errors="replace").splitlines() if ln.strip()), "")
-        return None, why[:120] or f"读取命令退出码 {p.returncode}", p.returncode
-    txt = out.decode(errors="replace").strip()
-    try:
-        return float(txt.replace(",", "")), "", 0
-    except ValueError:
-        return None, f"读取命令输出的不是数字: {txt[:40]!r}", 0
-
-
-async def _broker_cash(cmd: str) -> float | None:
-    return (await _broker_cash_read(cmd))[0]
-
-
-def drift_finding(broker: float, book: float, asset_name: str, date: str) -> dict | None:
+def drift_finding(broker: float, book: float, asset_name: str, date: str, positions_ok: bool = False) -> dict | None:
     """券商可用金额 vs 账本现金 → 发现; 对得上返回 None。key 带券商金额, 金额再变就是新状态。"""
     diff = broker - book
     if abs(diff) < CASH_TOL:
         return None
     return {"key": f"books_drift::{date}::{broker:.2f}", "detector": "books_drift", "level": "warn",
             "title": f"{asset_name}和券商对不上",
-            "summary": f"相差 {diff:+,.2f} 元, 可能有成交还没同步",
-            "body": f"券商可用金额 {broker:,.2f} / licai 记的 {book:,.2f}, 相差 {diff:+,.2f}, 可能有成交还没同步",
-            "evidence": {"broker": broker, "book": book, "diff": round(diff, 2)}}
+            "summary": f"相差 {diff:+,.2f} 元; " + ("持仓股数都对得上, 多半是现金没同步或有银证转账" if positions_ok
+                                                   else "可能有成交还没录, 或现金没同步"),
+            "body": f"券商可用金额 {broker:,.2f} / licai 记的 {book:,.2f}, 相差 {diff:+,.2f}",
+            "evidence": {"broker": broker, "book": book, "diff": round(diff, 2), "action": "sync_cash"}}
+
+
+def _trade_line(t: dict) -> str:
+    side = "买入" if t["side"] == "B" else "卖出"
+    return f"{t.get('trade_time') or ''} {side} {t.get('name') or t['code']} {t['shares']} 股 @ {float(t['price']):.3f}".strip()
+
+
+def position_finding(diffs: list[dict], plan: dict | None, plan_why: str, broker_name: str, date: str) -> dict:
+    """持仓股数对不上 → 发现; plan = 当日成交里 licai 缺的成交(读不到为 None)。"""
+    from services.broker_sync import explained
+    names = "、".join(d["name"] or d["code"] for d in diffs[:3]) + (f" 等 {len(diffs)} 只" if len(diffs) > 3 else "")
+    new = (plan or {}).get("new") or []
+    if new and explained(diffs, new):
+        summary = f"今天有 {len(new)} 笔成交还没录, 导入后股数都能对上"
+    elif new:
+        summary = f"今天有 {len(new)} 笔成交还没录; 导入后仍有票对不上, 可能有更早的漏录, 周交割单核对会列出"
+    elif plan is not None:
+        summary = "今天的成交都录了, 差异来自更早的漏录或别家券商的单, 周交割单核对会列出"
+    else:
+        summary = f"没读到当日成交({plan_why}), 先看下面的股数差"
+    body = "\n".join([f"{d['name'] or d['code']} {d['code']}: 券商 {d['broker']} 股 / licai {d['licai']} 股" for d in diffs]
+                     + (["", "licai 还没录的成交:"] + [_trade_line(t) for t in new] if new else []))
+    sig = ",".join(f"{d['code']}:{d['broker']}:{d['licai']}" for d in diffs) + f"#{len(new)}"
+    return {"key": f"books_drift::{date}::pos::{sig}", "detector": "books_drift", "level": "warn",
+            "title": f"{broker_name}持仓和 licai 对不上: {names}", "summary": summary, "body": body,
+            "evidence": {"diffs": diffs, "new": new, "action": "import_trades" if new else ""}}
+
+
+async def _trades_plan(c: dict) -> tuple[dict | None, str]:
+    """当日成交里 licai 缺的成交; 同一份券商快照只读一次。"""
+    from config import config
+    from services import broker_sync
+    if "plan" in c:
+        return c["plan"], c["plan_why"]
+    cmd = getattr(config, "watch_trades_cmd", "")
+    if not cmd:
+        plan, why = None, "没配置读当日成交的命令"
+    else:
+        v, why, _code = await broker_sync.run(cmd, "plan", timeout=300)
+        plan = v if isinstance(v, dict) else None
+        why = why or ("" if plan is not None else "当日成交命令输出不对")
+    c.update(plan=plan, plan_why=why)
+    return plan, why
 
 
 async def check_books_drift() -> dict | None:
     from config import config
     from database import get_config, get_external_asset
+    from services import broker_sync
     cmd, aid = getattr(config, "watch_cash_cmd", ""), await get_config("watch_cash_asset_id")
     if not cmd or not aid:
-        raise Skip("没配置读券商可用金额的命令或对照的现金资产", expected=True)
+        raise Skip("没配置读券商快照的命令或对照的现金资产", expected=True)
     asset = await get_external_asset(int(aid))
     if not asset:
         raise Skip(f"对照的现金资产 #{aid} 不存在")
@@ -215,22 +236,141 @@ async def check_books_drift() -> dict | None:
     if c["value"] is None:
         if c["tries"] >= CASH_TRIES:
             raise Skip(f"今天试了 {c['tries']} 次都没读到券商可用金额: {c['why']}")
-        broker, why, code = await _broker_cash_run(cmd)
-        if broker is None:
+        got, why, code = await _broker_cash_run(cmd)
+        if got is None:
             if code == CASH_ABSENT:
                 raise Skip(f"读不到券商可用金额: {why}", expected=True)
             c["tries"] += 1
             c["why"] = why
             raise Skip(f"读不到券商可用金额: {why}")
-        c.update(value=broker, at=now_cst().strftime("%H:%M"))
-    broker = c["value"]
-    book = float(asset.get("manual_value") or 0)
-    note(f"券商 {broker:,.2f}({c['at']} 读) / 账本 {book:,.2f}")
-    f = drift_finding(broker, book, asset.get("name") or "现金", date)
+        c.update(value=got, at=now_cst().strftime("%H:%M"))
+        c.pop("plan", None)
+    snap = broker_sync.as_snapshot(c["value"])
+    broker, book = snap["cash"], float(asset.get("manual_value") or 0)
+    f = None
+    if snap["positions"] is not None:
+        bname = asset.get("broker") or asset.get("platform") or ""
+        diffs = broker_sync.position_diffs(snap["positions"], await broker_sync.licai_positions(bname))
+        note(f"券商 {len(snap['positions'])} 只 / 股数不一致 {len(diffs)} 只({c['at']} 读)")
+        if diffs:
+            plan, why = await _trades_plan(c)
+            f = position_finding(diffs, plan, why, (bname or "券商").removesuffix("证券"), date)
+    note(f"券商现金 {broker:,.2f}({c['at']} 读) / 账本 {book:,.2f}")
+    if f is None:
+        f = drift_finding(broker, book, asset.get("name") or "现金", date, positions_ok=snap["positions"] is not None)
     await resolve("books_drift", date, keep_key=f["key"] if f else "")
     if f:
         await record([f], date)
     return f
+
+
+def jgd_finding(r: dict, date: str) -> dict | None:
+    """交割单试算 → 发现; 没有要补的返回 None。"""
+    fee, new, review = int(r.get("fee_fix") or 0), r.get("new") or [], r.get("review") or []
+    if not (fee or new or review):
+        return None
+    rng = str(r.get("range") or "")
+    parts = [f"补手续费 {fee} 组" if fee else "", f"漏录 {len(new)} 组" if new else "", f"股数对不上 {len(review)} 项" if review else ""]
+    lines = [f"{t['date']} {'买入' if t['side'] == 'B' else '卖出'} {t.get('name') or t['code']} {t['shares']} 股" for t in new]
+    body = "\n".join((["漏录(写入时补上):"] + lines if lines else [])
+                     + (["", "股数对不上(只列出, 不改):"] + review if review else [])
+                     + (["", f"另有 {fee} 组按交割单补实际手续费(当日成交导入时是估算)"] if fee else []))
+    return {"key": f"jgd_review::{date}::{rng}::{fee}:{len(new)}:{len(review)}", "detector": "jgd_review",
+            "level": "warn" if new or review else "info",
+            "title": f"交割单核对 {rng[4:6]}-{rng[6:8]}~{rng[13:15]}-{rng[15:17]}" if len(rng) == 17 else "交割单核对",
+            "summary": " · ".join(p for p in parts if p),
+            "body": body.strip(), "evidence": {**r, "action": "apply_jgd" if fee or new else ""}}
+
+
+JGD_EVERY_DAYS = 7
+_jgd_day: dict = {}
+
+
+async def check_jgd_review() -> dict | None:
+    from config import config
+    from database import get_config, set_config
+    from services import broker_sync
+    cmd = getattr(config, "watch_jgd_cmd", "")
+    if not cmd:
+        raise Skip("没配置读交割单的命令", expected=True)
+    date = today()
+    last = await get_config("watch_jgd_last") or ""
+    if last and (datetime.fromisoformat(date) - datetime.fromisoformat(last)).days < JGD_EVERY_DAYS:
+        raise Skip(f"每周一次, 上次 {last}", expected=True)
+    if _jgd_day.get("date") != date:
+        _jgd_day.clear()
+        _jgd_day.update(date=date, tries=0)
+    if _jgd_day["tries"] >= 2:
+        raise Skip(f"今天试了 {_jgd_day['tries']} 次都没读到交割单")
+    r, why, code = await broker_sync.run(cmd, "plan", timeout=600)
+    if not isinstance(r, dict):
+        if code == broker_sync.ABSENT:
+            raise Skip(f"读不到交割单: {why}", expected=True)
+        _jgd_day["tries"] += 1
+        raise Skip(f"读不到交割单: {why or '输出不对'}")
+    await set_config("watch_jgd_last", date)
+    f = jgd_finding(r, date)
+    note(f"{r.get('range', '')}: 补费 {r.get('fee_fix', 0)} / 漏录 {len(r.get('new') or [])} / 挂起 {len(r.get('review') or [])}")
+    await resolve("jgd_review", date, keep_key=f["key"] if f else "")
+    if f:
+        await record([f], date)
+    return f
+
+
+async def act(finding_id: int) -> dict:
+    """执行提醒上的操作 → {"ok", "message"}: import_trades 导入当日成交并按券商同步现金; sync_cash 按券商同步现金;
+    apply_jgd 按交割单补手续费与漏录。做完重跑对应检查, 新状态照常记成发现。"""
+    from config import config
+    from database import get_config
+    from services import broker_sync, watch_health
+    db = await get_db()
+    try:
+        cur = await db.execute("SELECT * FROM watch_finding WHERE id = ?", (finding_id,))
+        row = await cur.fetchone()
+    finally:
+        await db.close()
+    if not row:
+        return {"error": "没有这条发现"}
+    ev = json.loads(row["evidence"] or "{}")
+    action = ev.get("action") or ""
+    aid = await get_config("watch_cash_asset_id")
+    if action == "import_trades":
+        r, why, _ = await broker_sync.run(getattr(config, "watch_trades_cmd", ""), "apply", timeout=600)
+        if not isinstance(r, dict):
+            return {"ok": False, "message": f"导入失败: {why}"}
+        _cash_day.pop("plan", None)
+        snap = broker_sync.as_snapshot(_cash_day["value"]) if _cash_day.get("value") is not None else None
+        msg = f"导入 {r.get('added', 0)} 笔"
+        if snap and snap["positions"] is not None and aid:
+            left = broker_sync.position_diffs(snap["positions"], await broker_sync.licai_positions(
+                (await _cash_asset_broker(int(aid)))))
+            if not left:
+                await broker_sync.sync_cash(int(aid), snap["cash"])
+                msg += f", 股数都对上了, 现金按券商同步为 {snap['cash']:,.2f}"
+            else:
+                msg += f", 仍有 {len(left)} 只对不上"
+        await watch_health.run_tracked("books_drift", check_books_drift)
+        return {"ok": True, "message": msg}
+    if action == "sync_cash":
+        if not aid:
+            return {"ok": False, "message": "没配置对照的现金资产"}
+        await broker_sync.sync_cash(int(aid), float(ev["broker"]))
+        await watch_health.run_tracked("books_drift", check_books_drift)
+        return {"ok": True, "message": f"现金已按券商同步为 {float(ev['broker']):,.2f}"}
+    if action == "apply_jgd":
+        r, why, _ = await broker_sync.run(getattr(config, "watch_jgd_cmd", ""), "apply", timeout=900)
+        if not isinstance(r, dict):
+            return {"ok": False, "message": f"写入失败: {why}"}
+        await resolve("jgd_review", row["date"])
+        return {"ok": True, "message": f"补手续费 {r.get('fee_fix', 0)} 组, 补漏录 {len(r.get('new') or [])} 组"
+                + (f"; {len(r.get('review') or [])} 项股数对不上没动" if r.get("review") else "")}
+    return {"ok": False, "message": "这条提醒没有可执行的操作"}
+
+
+async def _cash_asset_broker(aid: int) -> str:
+    from database import get_external_asset
+    a = (await get_external_asset(aid)) or {}
+    return a.get("broker") or a.get("platform") or ""
 
 
 # ---------------- 排雷命中 ----------------
@@ -1183,6 +1323,7 @@ SCHEDULE = (
     ("unlock_soon", "临近解禁", 540, 1200, False, check_unlocks),
     ("close_events", "尾盘拉升/收盘封板", 905, 1200, False, check_close_events),
     ("books_drift", "账本与券商核对", 920, 1200, False, check_books_drift),
+    ("jgd_review", "交割单核对", 960, 1200, False, check_jgd_review),
     ("redline", "尾盘严重异动红线", 870, 897, False, check_redline),
     ("key_monitor", "重点监控名单", 540, 1200, False, check_key_monitors),
     ("note_check", "档案结论条件核对", 575, 1200, False, check_note_checks),
