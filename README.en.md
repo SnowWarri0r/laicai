@@ -350,7 +350,7 @@ The Review page has two tabs: "Market → tomorrow" looks at the market and sets
 | Tab | Contents |
 |---|---|
 | Market → tomorrow | Market overview at close (limit counts, failed-limit rate, win rate, highest streak, sectors and styles where money concentrated, inflow ranking and institutional dragon-tiger activity); holiday context; [review panorama](#review-panorama); trade plans |
-| My trades | Close summary; period statistics (win rate, profit/loss ratio, average holding period, intraday round trips); period review; AI review; [entry review](#entry-review) |
+| My trades | Close summary; discipline ledger and AI review; period statistics (win rate, profit/loss ratio, average holding period, intraday round trips); period review; [entry review](#entry-review) |
 | Performance | Equity curve (time-weighted return against the CSI 300 and other benchmarks from a common start, with period return, maximum drawdown and excess return); pairwise correlation of holdings and against the CSI 300 |
 
 ![Equity curve](docs/screenshots/09-portfolio-curve.png)
@@ -361,7 +361,8 @@ The Review page has two tabs: "Market → tomorrow" looks at the market and sets
 - **Equity curve**: daily portfolio value rebuilt from trades and price history as a TWR; HK and US holdings add Hang Seng, S&P and Nasdaq benchmarks aligned to each market's calendar; daily closing snapshots calibrate historical value.
 - **Period statistics**: A-shares and funds counted together, splits not counted as trades.
 - **Period review**: by year or month, buy/sell decision counts and turnover, trading costs, realized P&L bucketed by holding period, per-market fills, and 5- and 20-day results after this period's buys. A "trading behavior" block is computed from fills alone: same-day buy and sell, buying back after fully exiting (with names and counts), buying in the top of the day's range (above 80%) and adding more than 3% below position cost; the last two are shown next to the results of all other buys.
-- **AI review**: uses the TWR figures and that day's look-through exposure to assess consistency with your stated discipline; with the [trading handbook](#trading-handbook) connected, it checks against the handbook's rules and cites their sources. It evaluates only what already happened.
+- **Discipline ledger**: you keep your own discipline list (a local JSON, default `~/data/rule-library-mine/discipline.json`, override with `LICAI_DISCIPLINE`; never shipped with the repository). Each rule can carry one mechanical check with your own numbers: buying after a big intraday rise, buying near the day's high, averaging down below cost, buying after a big 20-day run, chasing a high limit-up streak, buying a top crash-risk decile, single position over a cap, selling a loser only beyond the stop size, not pausing after consecutive losses, sizing up after consecutive losses, rebuying soon after clearing, buying and selling the same stock on one day, too many buys in a day, opening positions outside the plan (the review panorama's three lanes and the trade plan), and opening positions when the environment or sentiment label rules it out. For today / week / month / overall it reports how many trades each rule applied to, how many broke it and which ones, and compares the 20-day result after buys that broke it with buys that kept it. Rules with blank numbers are skipped; rules without a check are left to the AI review. The list is edited on the page, and each rule can record its sources (the local rule library, the trading handbook or your own rules).
+- **AI review**: uses the TWR figures and that day's look-through exposure; the ledger's results go to the model as facts, and the model writes notes keyed by rule id that appear under each rule. It evaluates only what already happened.
 - **Holiday context**: within 7 trading days before and 5 after the Spring Festival and National Day holidays, shows days until the break and how the CSI 1000 and SSE Composite behaved around the same holiday in past years.
 
 </details>
@@ -522,7 +523,7 @@ Everything below is optional. Without it, the related UI hides itself or explain
 | [THS financial data](#ths-financial-data) | Primary source for the limit-up / limit-down pools | `HITHINK_FINANCE_API_KEY` in `.env` |
 | [Feishu and exchanges](#notifications-and-exchanges) | Push briefings and price alerts; sync digital-asset positions | Settings page |
 | [Knowledge Planet](#knowledge-planet) | Community opinion in Q&A | "知识星球" in settings |
-| [Trading handbook](#trading-handbook) | AI review checks against your handbook's rules | Local Markdown file |
+| [Trading handbook](#trading-handbook) | Sources for discipline rules; handbook search in Q&A | Local Markdown file |
 | [Rule library](#rule-library) | Rule and source search in Q&A | Local directory |
 | [Extension data sources](#extension-data-sources-provider) | Data public endpoints lack (seat identities, key-monitoring list, etc.) | Install a provider package |
 | [Analyzer plugins](#analyzer-plugins) | Your own models and pattern recognition on daily K-lines | Install an analyzer package |
@@ -631,10 +632,10 @@ Setup: settings → "知识星球" → enter the official MCP endpoint URL → l
 
 Reads a local Markdown handbook (default `~/data/handbook.md`, override with `LICAI_HANDBOOK`) organized as chapter / section / rule; the format is documented in `services/trade_handbook.py`. The handbook is read locally and never shipped with the repository.
 
-- **AI review**: picks the handbook rules relevant to the period, marks each as consistent or violated, and cites your real numbers; each rule shows how many articles and which years it comes from. Only rules that recur across many articles, are not tied to a past regulation and are not specific to one trading style are used.
+- **Discipline list**: rules on the list can cite handbook rules as their source.
 - **Q&A agent**: adds `search_handbook`, which looks up rules by situation or keyword; results are tagged `[手册观点]`, and rules tied to a past regulation are labeled as such.
 
-Without the file both work as before, and the review uses its built-in principles.
+Without the file both work as before.
 
 <h3 id="rule-library">Rule library</h3>
 
@@ -758,6 +759,7 @@ licai/
 │   ├── sentiment_history   # sentiment cycle archive
 │   ├── sector_share        # sector turnover-share archive
 │   ├── etf_xray            # ETF theme X-ray
+│   ├── discipline          # discipline list and per-trade checks
 │   ├── entry_review        # entry review
 │   ├── period_review       # period review and trading behavior
 │   ├── abnormal_move       # abnormal-move deviation

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { fetchJSON } from '../hooks/useApi'
 import EodSummaryCard from './EodSummaryCard'
 import SkeletonCard from './Skeleton'
+import DisciplineLedger from './DisciplineLedger'
 
 const PERIODS = [
   { key: 'day', label: '今日', desc: '当日' },
@@ -39,7 +40,7 @@ export default function AITradeReview() {
       <div className="flex items-baseline justify-between gap-2 mb-3 flex-wrap">
         <div className="flex items-baseline gap-2">
           <h3 className="text-[14px] font-semibold text-text-bright m-0">复盘</h3>
-          <span className="text-[10.5px] text-text-muted">组合归因 · 交易纪律 · 照镜子</span>
+          <span className="text-[10.5px] text-text-muted">组合归因 · 纪律账单 · 点评</span>
         </div>
         <div className="flex gap-1">
           {PERIODS.map(p => (
@@ -57,7 +58,9 @@ export default function AITradeReview() {
         </div>
       )}
 
-      {period === 'day' && <div className="text-[11px] text-text-muted mb-1.5 tracking-wider">当日交易纪律</div>}
+      <DisciplineLedger period={period} notes={d?.rule_notes} onRulesSaved={() => setCache({})} />
+
+      <div className="text-[11px] text-text-muted mb-1.5 tracking-wider">复盘点评</div>
 
       {loading && <SkeletonCard bare rows={5} label="AI 复盘中…（约 30–60 秒）" />}
 
@@ -116,35 +119,6 @@ export default function AITradeReview() {
                   {x.why && <div className="text-[11.5px] text-text-muted mt-1 leading-relaxed">↳ {x.why}</div>}
                 </div>
               ))}
-            </div>
-          )}
-
-          {/* 爱在冰川视角 */}
-          {(d.binchuan || []).length > 0 && (
-            <div className="mb-3 px-3 py-2.5 rounded-lg bg-info/8 border border-info/25">
-              <div className="text-[10px] text-info/90 mb-1.5 tracking-wider">交易哲学对照</div>
-              <div className="space-y-2">
-                {d.binchuan.map((b, i) => {
-                  const hit = b.verdict === '契合'
-                  return (
-                    <div key={i} className="text-[11.5px] leading-relaxed">
-                      <div className="flex items-center gap-1.5">
-                        <span className={`text-[10px] px-1 rounded shrink-0 ${hit ? 'bg-bull/15 text-bull-bright' : 'bg-bear/15 text-bear-bright'}`}>
-                          {hit ? '契合' : '违背'}
-                        </span>
-                        <span className="text-text-bright">{b.principle}</span>
-                        {b.source && (
-                          <span className="text-[10px] text-text-muted shrink-0 ml-auto tabular-nums"
-                            title={`手册「${b.source.chapter}」章, ${b.source.articles} 篇文章反复出现`}>
-                            {b.source.articles} 篇 · {b.source.span}
-                          </span>
-                        )}
-                      </div>
-                      {b.detail && <div className="text-text-dim mt-0.5 pl-1">{b.detail}</div>}
-                    </div>
-                  )
-                })}
-              </div>
             </div>
           )}
 

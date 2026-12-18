@@ -628,34 +628,26 @@ _ai_review_cache: dict = {}
 _AI_REVIEW_TTL = 1800  # 30min, LLM 调用贵
 
 
-def _handbook_prompt() -> str:
-    """本机接了交易纪律手册时, 给复盘提示词的对照清单; 没接返回空串, 用提示词里的内置原则。"""
+async def _discipline_prompt(period: str) -> str:
+    """纪律清单的核对结果 + 需要模型对照的规则; 没启用任何纪律时返回空串。"""
     try:
-        from services import trade_handbook
-        text = trade_handbook.digest_text(40)
-    except Exception:
+        from services import discipline
+        rep = await discipline.report(period)
+    except Exception as e:  # noqa: BLE001
+        print(f"[trade-review-ai] 纪律核对失败: {e}")
         return ""
-    if not text:
+    if not rep["rules"] and not rep["manual"]:
         return ""
-    return ("【交易纪律手册对照】下面是一本短线交易纪律手册里多篇文章反复强调的规则(格式: 规则标题——做法)。"
-            "从中挑出与他这段交易直接相关的 3-6 条, 写进 binchuan 数组: principle 字段原样照抄规则标题, "
-            "verdict 填契合或违背, detail 用他的真实数据对照。只挑他的交易里确有对应行为的规则; "
-            "手册以短线题材打法为背景, 对照的是背后的纪律(计划、止损、仓位、情绪), 对基金定投与长线持仓只取适用的部分。"
-            "不点名出处。\n" + text + "\n")
+    return ("\n" + discipline.facts_for_prompt(rep) + "\n"
+            "【纪律点评】上面是用户自己定的纪律和程序逐笔核对的结果。核对数字是事实, 原样引用。"
+            "对有违反记录的、以及需要你对照且这段交易里确有对应行为的规则, 各写一条点评放进 rule_notes 数组: "
+            "id 填规则编号, note 用一两句说清这段交易里对应的具体行为和它暴露的习惯。"
+            "遵守得好的规则也可以写一条肯定。discipline 和 good 两个数组只写纪律清单覆盖不到的其他观察。\n")
 
 
-def _attach_handbook_source(items: list) -> list:
-    """binchuan 每条若对上手册规则标题, 附上出处篇数与年份, 前端显示「N 篇 · 年份」。"""
-    try:
-        from services import trade_handbook
-    except Exception:
-        return items
-    for b in items:
-        if isinstance(b, dict):
-            r = trade_handbook.lookup(b.get("principle", ""))
-            if r:
-                b["source"] = {"articles": r["n_articles"], "span": r["span"], "chapter": r["chapter"]}
-    return items
+def _rule_notes(parsed: dict) -> list:
+    notes = parsed.get("rule_notes")
+    return [n for n in notes if isinstance(n, dict) and n.get("id") and n.get("note")] if isinstance(notes, list) else []
 
 
 def _parse_llm_json(raw):
@@ -676,7 +668,7 @@ def _parse_llm_json(raw):
         except Exception:
             continue
     # 仍失败: 正则尽量抠出已完整的字段, 绝不把原始 JSON 当 narrative 倒出来
-    out = {"summary": "", "good": [], "discipline": [], "binchuan": [], "narrative": ""}
+    out = {"summary": "", "good": [], "discipline": [], "rule_notes": [], "narrative": ""}
     m = re.search(r'"summary"\s*:\s*"((?:[^"\\]|\\.)*)"', txt)
     if m:
         out["summary"] = m.group(1)
@@ -716,7 +708,7 @@ async def trade_review_ai(period: str = "all", force: int = 0):
         if not ptrades:
             result = {"period": period, "period_label": label, "empty": True,
                       "summary": f"{label}没有交易记录", "good": [], "discipline": [],
-                      "binchuan": [], "narrative": "", "generated_at": time.time()}
+                      "rule_notes": [], "narrative": "", "generated_at": time.time()}
             _ai_review_cache[ck] = (result, time.time())
             return result
         nb = sum(1 for t in ptrades if t["kind"] == "buy")
@@ -797,6 +789,7 @@ async def trade_review_ai(period: str = "all", force: int = 0):
             except Exception:
                 pass
         data_block = "\n".join(lines) + market_ctx
+        disc_block = await _discipline_prompt(period)
         system_prompt = (
             f"你是交易复盘教练。这是用户【{label}】这个时间窗内实际发生的买卖动作, 复盘他这一段的交易节奏和纪律。\n"
             "每笔前面标了资产类型, 不同类型用不同标准评, 别一套尺子量到底:\n"
@@ -811,18 +804,11 @@ async def trade_review_ai(period: str = "all", force: int = 0):
             "你卖出后它再涨多少跟你无关——可能你早已亏着卖出, 它后来才大涨。报某只'给你赚了多少/收益X%'时, 一律用下方【真实盈亏】块的 realized(已落袋)+浮盈, "
             "严禁把'至今+X%'说成'这只给你赚了X%'。基金净值滞后, 更别用至今%下结论。\n"
             "客观、像老友点评; 该夸的夸(节奏克制/卖点干脆/定投坚持)该点的点(追高/频繁/恐慌操作)。\n"
-            "可用进阶交易原则(不点名出处): 买前估空间、卖点纪律、克制贪念、别接最后一棒; "
-            "资金形态与打法匹配——高波动/高风险打法(做T/短线/题材)用固定资金(每次投入固定、盈利移出战场, 输赢不改变下次投入), "
-            "复利滚仓只配低回撤系统; 高风险打法越赢越加码属资金形态错配。\n"
-            "另一组是概率思维(不点名出处): 单笔输赢只是系统的正常样本, 复盘评的是'这笔是既定打法内的动作, 还是打法外的冲动单', 而非单笔对错; "
-            "一致性看整段——同类场景是否同样处理, 连续亏损后打法有没有变形(报复性交易/突然放大金额/该出手时不敢动); "
-            "恐慌卖出或拿不住, 多半说明下单时没有预先接受这笔的风险(金额大到亏不起, 或压根没想过会亏); "
-            "要求每笔都对是最普遍的心态漏洞——优势只在一串交易上兑现, 把自尊绑在单笔上是变形的起点。这组对照也写进 binchuan 数组。\n"
-            + _handbook_prompt() +
+            + disc_block +
             "【硬规则】严禁任何未来操作指令(该买/该卖/加减仓/止损位/目标价/现在适合), 只复盘已发生, 不编造数字。\n"
             "JSON 输出: {\"summary\":\"一句话点评这段\", \"good\":[\"做对的(用数据)\"], "
             "\"discipline\":[{\"problem\":\"问题\",\"evidence\":\"数据举证\",\"why\":\"什么习惯\"}], "
-            "\"binchuan\":[{\"principle\":\"对照的交易原则\",\"verdict\":\"契合/违背\",\"detail\":\"对照\"}], "
+            "\"rule_notes\":[{\"id\":\"纪律编号\",\"note\":\"点评\"}], "
             "\"market_fit\":\"你今天操作与今日市场风格/主线的客观对照(无市场画像时留空)\", "
             "\"narrative\":\"1-2段复盘正文\"}。只输出 JSON。"
         )
@@ -840,7 +826,7 @@ async def trade_review_ai(period: str = "all", force: int = 0):
             "summary": parsed.get("summary", ""),
             "good": parsed.get("good", []) if isinstance(parsed.get("good"), list) else [],
             "discipline": parsed.get("discipline", []) if isinstance(parsed.get("discipline"), list) else [],
-            "binchuan": _attach_handbook_source(parsed.get("binchuan", []) if isinstance(parsed.get("binchuan"), list) else []),
+            "rule_notes": _rule_notes(parsed),
             "market_fit": parsed.get("market_fit", "") if isinstance(parsed.get("market_fit"), str) else "",
             "narrative": parsed.get("narrative", ""),
             "n_buy": nb, "n_sell": ns, "n_trades": len(ptrades),
@@ -1041,6 +1027,7 @@ async def trade_review_ai(period: str = "all", force: int = 0):
         pass
 
     data_block = "\n".join(lines)
+    disc_block = await _discipline_prompt("all")
     _fund_rule = (
         "\n【基金/ETF 评判另一套尺子】数据末尾的'基金/ETF 交易'不是个股, 严禁套用上面个股的追高/做T/越跌加码那套:\n"
         "  · [场外基金]: T+1 净值成交, 根本不能做T。'多笔小额=定投'是纪律性策略, 越跌越买/逢高也买都是定投正常机制, 不是情绪化追高; "
@@ -1061,22 +1048,13 @@ async def trade_review_ai(period: str = "all", force: int = 0):
         "当前真亏持仓里越买越高/越跌越加码(金额越亏越大)=情绪化补仓上头; "
         "亏的票比赚的票拿得久=截断利润/让亏损奔跑; 板块集中度高=押注单一赛道。每条都用具体数据举证。\n"
         "【不要用】单日买入命中率快照判'追高对错'——它隔天就翻面、噪声大, 已从数据里剔除。\n"
-        "【交易哲学对照】额外用一套成熟的游资交易哲学对照他的行为(只做客观对照, 不点名出处, 不是让他去打板):\n"
-        "  · 大智=买前先估'这票空间/高度到哪', 没判断就别动手; 大勇=空间够才敢上, 但'一步到位/空间透支'的不碰\n"
-        "  · 卖点纪律 > 买点: 他说'炒股最难是不会卖', 条件触发就走(不创新高/放量巨阴/反包失败)\n"
-        "  · 容错+止损: 留两条命, 错了果断止损, 死扛是大忌\n"
-        "  · 克制贪念、复利靠时间: 频繁交易/想一夜回本是反面\n"
-        "  · 情绪周期: 氛围差只有小品种活, 高潮别接最后一棒\n"
-        "  · 资金形态匹配打法: 高收益高风险打法用固定资金增值(单次投入固定、盈利抽离), 复利资金增值留给低回撤系统; "
-        "长久的交易是系统的艺术, 越赢越加码地把复利滚进高波动打法=资金形态错配\n"
-        "  针对用户数据, 找出他哪些行为【契合】、哪些【违背】这些原则, 各用他的真实数据举证。\n"
-        + _handbook_prompt() +
+        + disc_block +
         "【硬规则】严禁任何面向未来的操作指令: 不许出现 该买/该卖/加仓/减仓/止损位/目标价/仓位建议/现在适合。"
         "只复盘已发生的行为, 不指挥下一步。不许编造给定数据里没有的票或数字。\n"
         "用 JSON 输出: {\"summary\":\"一句话客观定性(好坏都讲)\", "
         "\"good\":[\"做对的点(用数据)\", ...], "
         "\"discipline\":[{\"problem\":\"真实存在的问题\",\"evidence\":\"具体数据举证\",\"why\":\"暴露了什么习惯\"}], "
-        "\"binchuan\":[{\"principle\":\"对照的交易原则(如:卖点纪律>买点)\",\"verdict\":\"契合\"或\"违背\",\"detail\":\"用他的真实数据对照\"}], "
+        "\"rule_notes\":[{\"id\":\"纪律编号\",\"note\":\"点评\"}], "
         "\"narrative\":\"2-3段复盘正文, 先肯定再点问题\"}。只输出 JSON。"
         + _fund_rule
     )
@@ -1094,7 +1072,7 @@ async def trade_review_ai(period: str = "all", force: int = 0):
         "summary": parsed.get("summary", ""),
         "good": parsed.get("good", []) if isinstance(parsed.get("good"), list) else [],
         "discipline": parsed.get("discipline", []) if isinstance(parsed.get("discipline"), list) else [],
-        "binchuan": _attach_handbook_source(parsed.get("binchuan", []) if isinstance(parsed.get("binchuan"), list) else []),
+        "rule_notes": _rule_notes(parsed),
         "narrative": parsed.get("narrative", ""),
         "stats": {
             "win_rate": o["win_rate"], "buy_hit_rate": journal["buy_hit_rate"],

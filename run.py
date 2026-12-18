@@ -43,6 +43,7 @@ from api.settings_routes import router as settings_router
 from api.plan_routes import router as plan_router
 from api.panorama_routes import router as panorama_router
 from api.watch_routes import router as watch_router
+from api.discipline_routes import router as discipline_router
 from api.assets_routes import router as assets_router
 from api.sector_routes import router as sector_router
 from api.export_routes import router as export_router
@@ -202,6 +203,7 @@ app.include_router(settings_router)
 app.include_router(plan_router)
 app.include_router(panorama_router)
 app.include_router(watch_router)
+app.include_router(discipline_router)
 app.include_router(assets_router)
 app.include_router(sector_router)
 app.include_router(export_router)
