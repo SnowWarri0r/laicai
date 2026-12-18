@@ -29,12 +29,9 @@ _TABLES = [
     "holdings",
     "external_assets",
     "position_actions",
-    "unwind_plans",
-    "unwind_tranches",
     "custom_alerts",
     "alert_config",
     "cashflow_monthly",
-    "morning_briefings",
     "app_config",
     "trade_log",
 ]

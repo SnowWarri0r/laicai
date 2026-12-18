@@ -1,6 +1,6 @@
 """Fundamental health scoring — 一只标的当下的"基本面健康度".
 
-消费方两处: `stock_agent` 的红线清单工具、`morning_briefing` 的盘前简报。
+消费方: `stock_agent` 的红线清单工具。
 (原本是解套档位的放行闸门, 那个特性已退役, 这个打分本身留下来了。)
 
 四路信号加权成一个 [-1, 1] 的分, 再映射成 green / yellow / red:

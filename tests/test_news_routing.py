@@ -6,7 +6,7 @@
 """
 from unittest import mock
 
-import api.news_routes as nr
+import services.news as nr
 import services.stock_agent as sa
 
 

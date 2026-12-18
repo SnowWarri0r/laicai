@@ -44,18 +44,15 @@ from api.plan_routes import router as plan_router
 from api.panorama_routes import router as panorama_router
 from api.watch_routes import router as watch_router
 from api.assets_routes import router as assets_router
-from api.briefing_routes import router as briefing_router
 from api.sector_routes import router as sector_router
 from api.cashflow_routes import router as cashflow_router
 from api.export_routes import router as export_router
 from api.dca_routes import router as dca_router
-from api.news_routes import router as news_router, news_prewarm_loop
 from api.ask_routes import router as ask_router
-from services.sector_matrix import sector_matrix_prewarm_loop
 from services.coiled_scanner import coiled_prewarm_loop
 from services.portfolio_curve import curve_prewarm_loop
 from api.broker_routes import router as broker_router
-from api.ws import (router as ws_router, price_monitor_loop, backup_loop, briefing_loop,
+from api.ws import (router as ws_router, price_monitor_loop, backup_loop,
                     dca_loop, eod_summary_loop, rule_mine_loop, memory_dream_loop)
 from services import feishu_notify
 
@@ -142,10 +139,7 @@ async def lifespan(app: FastAPI):
         print(f"飞书推送 {'静音中' if feishu_notify.is_muted() else '已启用'}")
     task1 = asyncio.create_task(price_monitor_loop())
     task2 = asyncio.create_task(backup_loop())
-    task3 = asyncio.create_task(briefing_loop())
     task4 = asyncio.create_task(dca_loop())
-    task5 = asyncio.create_task(news_prewarm_loop())
-    task6 = asyncio.create_task(sector_matrix_prewarm_loop())
     task7 = asyncio.create_task(coiled_prewarm_loop())
     task8 = asyncio.create_task(curve_prewarm_loop())
     task9 = asyncio.create_task(eod_summary_loop())
@@ -163,11 +157,8 @@ async def lifespan(app: FastAPI):
     yield
     task1.cancel()
     task2.cancel()
-    task3.cancel()
     task4.cancel()
-    task5.cancel()
     task7.cancel()
-    task6.cancel()
     task8.cancel()
     task9.cancel()
     task10.cancel()
@@ -213,12 +204,10 @@ app.include_router(plan_router)
 app.include_router(panorama_router)
 app.include_router(watch_router)
 app.include_router(assets_router)
-app.include_router(briefing_router)
 app.include_router(sector_router)
 app.include_router(cashflow_router)
 app.include_router(export_router)
 app.include_router(dca_router)
-app.include_router(news_router)
 app.include_router(ask_router)
 app.include_router(broker_router)
 app.include_router(ws_router)

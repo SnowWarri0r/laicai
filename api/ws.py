@@ -139,52 +139,6 @@ async def backup_loop():
             await asyncio.sleep(300)
 
 
-# --- Morning briefing daily loop ---
-_briefing_done_date: str = ""
-
-async def briefing_loop():
-    """Generate LLM briefing for each holding around 9:00 CST on weekdays.
-
-    Once per day. Runs asynchronously while market opens at 9:30 so user
-    sees it before placing orders.
-    """
-    global _briefing_done_date
-    from datetime import datetime, timezone, timedelta
-    from services.morning_briefing import generate_all_briefings
-
-    while True:
-        try:
-            cst_now = datetime.now(timezone.utc) + timedelta(hours=8)
-            today = cst_now.strftime("%Y-%m-%d")
-            t = cst_now.hour * 60 + cst_now.minute
-
-            # Window: weekdays 8:55 ~ 9:10 CST, once per day
-            if (cst_now.weekday() < 5 and 535 <= t <= 550
-                    and today != _briefing_done_date):
-                print(f"[briefing] Generating morning briefings for {today}")
-                try:
-                    results = await generate_all_briefings()
-                    _briefing_done_date = today
-                    print(f"[briefing] Done: {len(results)} briefings saved")
-                    # Push a one-line summary to feishu (signal 模型: 客观信息倾向, 非操作建议)
-                    if feishu_notify.is_enabled() and results:
-                        lines = [f"{today} 早盘简报"]
-                        for b in results:
-                            sig = b.get("signal", "中性")
-                            lines.append(
-                                f"【{b.get('stock_name')}】{sig} — {b.get('summary', '')}"
-                            )
-                        await feishu_notify.send_text("\n".join(lines))
-                except Exception as e:
-                    print(f"[briefing] Generation failed: {e}")
-
-            await asyncio.sleep(60)
-        except Exception as e:
-            print(f"[briefing] Loop error: {e}")
-            await asyncio.sleep(120)
-
-
-# --- 收盘持仓小结(纯数据, 非 LLM) ---
 _eod_done_date: str = ""
 
 async def eod_summary_loop():

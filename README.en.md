@@ -7,7 +7,7 @@
 **A self-hosted personal asset dashboard and market analysis tool**
 
 China A-shares · HK/US stocks · funds · bank wealth products · cash · digital assets · trading bots in one dashboard;<br>
-plus a market Q&A agent, a background watcher, market-wide rankings, sector and sentiment analysis, and performance review
+plus a market Q&A agent, a background watcher, market-wide rankings, sentiment and limit-up analysis, and performance review
 
 [![release](https://img.shields.io/github/v/release/SnowWarri0r/laicai?style=flat-square&label=release&color=c8a876&labelColor=201f2a)](https://github.com/SnowWarri0r/laicai/releases) [![license](https://img.shields.io/github/license/SnowWarri0r/laicai?style=flat-square&color=85a0b4&labelColor=201f2a)](./LICENSE) [![stars](https://img.shields.io/github/stars/SnowWarri0r/laicai?style=flat-square&color=d4a05c&labelColor=201f2a)](https://github.com/SnowWarri0r/laicai/stargazers) [![last commit](https://img.shields.io/github/last-commit/SnowWarri0r/laicai?style=flat-square&color=5fa86c&labelColor=201f2a)](https://github.com/SnowWarri0r/laicai/commits/main)
 
@@ -78,27 +78,21 @@ The server listens on `0.0.0.0:8888` by default. Other devices on the same netwo
 
 ## Features
 
-The sidebar is split by one question: does it concern my own money or not. The Q&A agent, AI memory and settings sit at the bottom; the watcher opens from the top bar.
+The sidebar is split by one question: does it concern my own money or not. The Q&A agent, AI memory and settings sit at the bottom; the watcher opens from the top bar. News, macro indicators, sector and institutional data have no pages of their own; the [Q&A agent](#market-qa-agent) pulls them as each question needs.
 
 | Group | Page | Contents |
 |---|---|---|
 | Mine | Holdings | [Unified dashboard](#unified-dashboard), trade history, entry forms, trade plans |
 | | Cash flow | Monthly income, spending, net savings and disposable budget |
-| | Performance | Benchmark comparison, [sector radar](#sectors-and-sentiment), [equity curve](#review), holding correlation |
-| | Allocation | [Template allocation gaps](#allocation), A-share sector gaps, ETF exposure |
+| | Performance | Benchmark comparison, [sector radar](#sentiment-and-limit-ups), [equity curve](#review), holding correlation |
+| | Allocation | [Template allocation gaps](#allocation), A-share sector gaps, ETF exposure, [theme X-ray of held ETFs](#etf-theme-x-ray) |
 | | Review | "Market → tomorrow" tab: market overview at close, [review panorama](#review-panorama), trade plans; "My trades" tab: [daily / weekly / monthly / overall review](#review), period review, close summary, [entry review](#entry-review) |
-| Market | Open & sentiment | [Morning briefing](#morning-briefing-and-close-summary), sentiment gauge and sentiment cycle |
-| | Sectors | Sector turnover share, trend matrix, sector momentum, [ETF theme X-ray](#etf-theme-x-ray) |
-| | Rankings | [Nine-tab market rankings](#market-rankings), concept rotation board, K-line overlay |
-| | Market & pools | Next-day performance of limit-up stocks, consecutive-limit ladder, daily lists from analyzer plugins |
-| | Institutions | Quarterly institutional sector changes and hot themes (needs an [extension data source](#extension-data-sources-provider)) |
-| | Macro | 11 groups: global indices, AI compute, FX, metals, energy and chemicals, agriculture, etc. |
-| | News | [Five-source news feed with AI commentary](#news-and-event-calendar) |
+| Market | Market | "Sentiment & limit-ups" tab: [sentiment gauge, sentiment cycle, limit-up pools and consecutive-limit ladder](#sentiment-and-limit-ups); "Rankings" tab: [nine-tab market rankings](#market-rankings), concept rotation board, K-line overlay |
 | Bottom | Ask the market | [Market Q&A agent](#market-qa-agent) |
 | | AI memory | Three tabs: profile, stock notes and answer rules; counts of items awaiting confirmation or review show as a sidebar badge |
 | | Settings | Feishu push, local proxy, exchange credentials, LLM config, Knowledge Planet, extension data source |
 
-Pages use hash routes (e.g. `#portfolio`, `#rankings`) that can be bookmarked or shared.
+Pages use hash routes (e.g. `#portfolio`, `#market?tab=rank`) that can be bookmarked or shared.
 
 ## Assets and ledger
 
@@ -297,22 +291,23 @@ Abnormal-move deviation and the top-bottom line also appear in the rankings stoc
 
 </details>
 
-<h3 id="sectors-and-sentiment">Sectors and sentiment</h3>
+<h3 id="sentiment-and-limit-ups">Sentiment and limit-ups</h3>
+
+The "Sentiment & limit-ups" tab of the Market page:
 
 - **Sentiment gauge**: limit-ups, limit-downs, failed-limit rate, highest streak, win rate and hot sectors, with a sentiment label; expands to the consecutive-limit ladder and the full lists.
 - **Sentiment cycle**: limit-up count, limit-down count, win rate and highest streak over 30 trading days, overlaid to show the phase of the cycle.
-- **Sector turnover share**: each industry's share of total market turnover, and its change versus the previous day and 5 days ago. Rising share with a falling sector usually means heavy disagreement.
-- **Sector radar**: each A-share holding versus its Tonghuashun industry (about 90 fine-grained industries), with 60-day excess return.
+- **Limit-up pools**: the day's limit-up stocks split into first-board, consecutive-board and repeat-board pools, with the ladder's promotion rates and each pool's historical average next-day open and close.
 
-Share and sentiment data are stored locally after each close, so history grows with use. Limit-up and limit-down pools come first from [THS financial data](#ths-financial-data).
+The **sector radar** (Performance page) compares each A-share holding with its Tonghuashun industry (about 90 fine-grained industries) on 60-day excess return.
+
+Sector turnover share and sentiment data are stored locally after each close, so history grows with use. Limit-up and limit-down pools come first from [THS financial data](#ths-financial-data).
 
 ![Sentiment cycle](docs/screenshots/12-sentiment-cycle.png)
 
-![Sector turnover share](docs/screenshots/13-sector-share.png)
-
 <h3 id="etf-theme-x-ray">ETF theme X-ray</h3>
 
-Checks an ETF's claimed theme against the constituents in its quarterly report and computes a theme-match weight, to catch ETFs whose holdings do not match their names. Data lags to the end of the previous quarter.
+For held ETFs, the Allocation page checks each ETF's claimed theme against the constituents in its quarterly report and computes a theme-match weight, to catch ETFs whose holdings do not match their names. Data lags to the end of the previous quarter.
 
 ![ETF theme X-ray](docs/screenshots/08-etf-xray.png)
 
@@ -322,19 +317,9 @@ Checks an ETF's claimed theme against the constituents in its quarterly report a
 - Each stock is judged by its industry, never by its name.
 - Funds are classified by name into four types: thematic funds get a match percentage with three warning levels; broad index, style and cross-border / commodity / bond funds only show their industry distribution.
 - When a theme is finer than the industry taxonomy (e.g. semiconductor equipment, innovative drugs), the result notes that only the broad category was verified.
-- Searching by theme compares only the largest N funds for that theme.
+- Comparing ETFs across a theme is done through the [Q&A agent](#market-qa-agent).
 
 </details>
-
-<h3 id="news-and-event-calendar">News and event calendar</h3>
-
-The news page aggregates five sources: global macro flashes, holding-specific news, market headlines, commodities and the event calendar. Items can be filtered to those related to your holdings, including ETF themes.
-
-- **AI commentary**: any item expands into "summary / why it matters / relation to your holdings", commentary only.
-- **Event calendar**: scheduled earnings dates, ex-dividend dates and lock-up expiries for A-share holdings, the watchlist and the top-10 constituents of held ETFs.
-- **Full-text extraction**: locates the main content by paragraph density; JavaScript-rendered pages fall back to remote rendering.
-
-![Event calendar](docs/screenshots/10-event-calendar.png)
 
 <h3 id="global-index-bar">Global index bar</h3>
 
@@ -351,12 +336,11 @@ Known issues and verification methods for each source are in the [data-source no
 
 ![Global indices](docs/screenshots/15-index-panel.png)
 
-## Briefings and review
+## Review
 
-<h3 id="morning-briefing-and-close-summary">Morning briefing and close summary</h3>
+<h3 id="close-summary">Close summary</h3>
 
-- **Morning briefing** (9:00 on trading days, or on demand): each holding gets a news tone (warm / neutral / cool / caution), a one-line headline and 2–4 supporting points; earnings, regulatory, insider-selling and technical-breakdown risks are listed separately. ETFs are covered through theme keywords. Requires an [LLM](#llm).
-- **Close summary** (15:10 on trading days): generated from data without an LLM: portfolio-wide P&L for the day ranked by contribution (OTC funds without a published NAV are estimated and marked); holdings or watchlist stocks on the dragon-tiger list, at limit-up or limit-down, or releasing earnings previews; market breadth, limit counts and sentiment.
+Generated at 15:10 on trading days from data, without an LLM: portfolio-wide P&L for the day ranked by contribution (OTC funds without a published NAV are estimated and marked); holdings or watchlist stocks on the dragon-tiger list, at limit-up or limit-down, or releasing earnings previews; market breadth, limit counts and sentiment.
 
 The summary appears under Review → Today and is pushed to Feishu if configured.
 
@@ -367,7 +351,7 @@ The Review page has two tabs: "Market → tomorrow" looks at the market and sets
 | Tab | Contents |
 |---|---|
 | Market → tomorrow | Market overview at close (limit counts, failed-limit rate, win rate, highest streak, sectors and styles where money concentrated, inflow ranking and institutional dragon-tiger activity); holiday context; [review panorama](#review-panorama); trade plans |
-| My trades | Today's attribution (portfolio-wide moves with matching news); period statistics (win rate, profit/loss ratio, average holding period, intraday round trips); period review; AI review; [entry review](#entry-review) |
+| My trades | Close summary; period statistics (win rate, profit/loss ratio, average holding period, intraday round trips); period review; AI review; [entry review](#entry-review) |
 | Performance | Equity curve (time-weighted return against the CSI 300 and other benchmarks from a common start, with period return, maximum drawdown and excess return); pairwise correlation of holdings and against the CSI 300 |
 
 ![Equity curve](docs/screenshots/09-portfolio-curve.png)
@@ -433,7 +417,7 @@ Ask in plain language about stocks and the market (price action, money flows, in
 | Price action | Real-time quotes with limit-up / limit-down detection, N-day price and volume, single-bar patterns, structure scans (head and shoulders, double tops, triangles, gaps, divergence, false breakouts), multi-period summaries, abnormal-move deviation |
 | Money flow | Main-force flow, dragon-tiger seats, seat tracking, institutional seats, limit-up sentiment, advance/decline distribution, sector momentum, shareholder structure |
 | Fundamentals | Financials for A / HK / US stocks (converted by reporting currency), company profile and controlling shareholder, objective red-flag list (penalties, inquiries, insider selling, lock-up expiries, goodwill) |
-| News | Stock news, structured announcements (US via SEC EDGAR with 8-K items explained), macro flashes, web search, full-page reading |
+| News | Stock news, structured announcements (US via SEC EDGAR with 8-K items explained), market and macro flashes, holdings event calendar (scheduled earnings dates, ex-dividend dates, lock-up expiries), web search, full-page reading |
 | Your data | Holdings (same basis as the dashboard), trades, cost, realized P&L, days held, today's P&L, look-through exposure, watcher findings |
 | Industry chain | Finds representative companies per segment online and builds a batch price-volume table |
 
@@ -533,7 +517,7 @@ Everything below is optional. Without it, the related UI hides itself or explain
 
 | Integration | What it adds | How to enable |
 |---|---|---|
-| [LLM](#llm) | Morning briefing, Q&A agent, AI commentary and AI review | Environment variables or "LLM 配置" in settings |
+| [LLM](#llm) | Q&A agent, watcher follow-up, AI sentiment commentary and AI review | Environment variables or "LLM 配置" in settings |
 | [TDX data source](#tdx-data-source) | Intraday, weekly / monthly K-lines, order book, tick trades | `TDX_BASE_URL` |
 | [THS financial data](#ths-financial-data) | Primary source for the limit-up / limit-down pools | `HITHINK_FINANCE_API_KEY` in `.env` |
 | [Feishu and exchanges](#notifications-and-exchanges) | Push briefings and price alerts; sync digital-asset positions | Settings page |
@@ -585,7 +569,7 @@ These can also be set under "LLM 配置" in settings; precedence is environment 
 - The agent's tools are registered as a stdio MCP server. When Claude Code calls one, the MCP side holds the call and hands it back to the agent's own loop; the result releases it. Mid-answer additions, answer self-checks and sub-agent tool allowlists therefore work as before.
 - Replies are read from the main request stream, copied by a preloaded script (`tap.js`, loaded through `BUN_OPTIONS=--preload`), so text streams as it is written. The session transcript is only used to confirm a message was sent and to catch API errors.
 - When the history matches what a process has already handled, only the new part goes to that process: tool results release the held calls, and a new question is pasted in. Otherwise a new process starts with the whole history written as one message.
-- Processes are reclaimed after 10 idle minutes, with at most 6 at once; one-shot calls (news commentary, nightly consolidation and the like) run at most 3 at a time. All of them end with the server.
+- Processes are reclaimed after 10 idle minutes, with at most 6 at once; one-shot calls (sentiment commentary, nightly consolidation and the like) run at most 3 at a time. All of them end with the server.
 - Claude Code must be installed and signed in. The working directory is `~/.cache/licai/cc-bridge/work`; trust in it is confirmed automatically on the first run.
 
 **Local Codex** (`services/llm_codex.py`):
@@ -619,7 +603,7 @@ THS limit-up rows carry no industry, so hot sectors fill it from the all-A indus
 
 <h3 id="notifications-and-exchanges">Feishu notifications and exchange sync</h3>
 
-- **Feishu**: enter the webhook under "飞书 Webhook URL" in settings. Morning briefings, close summaries, trade-plan hits and fundamental warnings are pushed there.
+- **Feishu**: enter the webhook under "飞书 Webhook URL" in settings. Close summaries, trade-plan hits and fundamental warnings are pushed there.
 - **Exchange**: enter API key, secret and passphrase under "OKX API 凭证"; read-only permission is recommended. Spot and bot positions sync automatically; the server contains no order-placing code.
 
 <h3 id="knowledge-planet">Knowledge Planet</h3>
@@ -718,7 +702,7 @@ A plugin declares `name`, `display_name`, `min_bars` and optionally `context_sym
 - `review_points` / `review_catalog`: historical verdicts and comparison statistics for [entry review](#entry-review).
 - `risk_flags`: data for the watcher's red-flag detector.
 - `watch_events`: thresholds and historical statistics for the watcher's close events and VWAP break.
-- Daily lists: shown on the "Market & pools" page.
+- Daily lists: one of the sources of the Scope column in the [review panorama](#review-panorama).
 
 The full contract is in the module docstring of `services/analyzers.py`. A failing plugin affects only itself; with no plugins installed, the related UI does not appear.
 
@@ -740,7 +724,7 @@ The frontend build lives in `static/` and takes effect immediately after rebuild
 
 ```
 licai/
-├── api/                    # FastAPI routes (holdings, external assets, market, Q&A, settings, brokers, briefings)
+├── api/                    # FastAPI routes (holdings, external assets, market, Q&A, settings, brokers)
 ├── services/
 │   ├── stock_agent         # Q&A agent: tool definitions and tool-calling loop
 │   ├── agent_tasks         # sub-agents and scheduled tasks
@@ -785,7 +769,6 @@ licai/
 │   ├── rule_library        # trading rule library (incl. my rules, external research)
 │   ├── panic_index         # panic-exit index
 │   ├── exright             # ex-rights restoration
-│   ├── morning_briefing    # morning briefing
 │   ├── eod_summary         # close summary
 │   ├── event_calendar      # event calendar
 │   ├── market_data         # market data

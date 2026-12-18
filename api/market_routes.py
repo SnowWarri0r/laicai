@@ -39,34 +39,6 @@ async def eod_review():
     return await build_market_review()
 
 
-@router.get("/analyzer-lists")
-async def analyzer_lists():
-    """分析插件的每日清单(插件离线生成, 这里只读), 按代码补名称/行业/市值。没装插件或插件没提供 = 空数组。"""
-    from services import analyzers as _az
-    lists = await asyncio.to_thread(_az.daily_lists_all)
-    if not lists:
-        return {"lists": []}
-    try:
-        from services.etf_xray import industry_map
-        imap = await asyncio.to_thread(industry_map)
-    except Exception:  # noqa: BLE001  名称/行业补不上不影响清单本身
-        imap = {}
-    try:                                     # 东财全表偶尔限流拿不到: 名称再用搜股底表兜一次(行业/市值就空着)
-        from services.stock_agent import _code_name_maps
-        _, c2n = await _code_name_maps()
-    except Exception:  # noqa: BLE001
-        c2n = {}
-    for lst in lists:
-        for r in lst.get("rows") or []:
-            name, ind, cap = imap.get(str(r.get("code") or ""), ("", "", 0))
-            r.setdefault("name", name or c2n.get(str(r.get("code") or ""), ""))
-            r.setdefault("industry", ind)
-            r.setdefault("cap_yi", cap)
-        if lst.get("exclude_st"):            # 插件要求剔除 ST(按补上的名称判断)
-            lst["rows"] = [r for r in lst.get("rows") or [] if "ST" not in str(r.get("name") or "").upper()]
-    return {"lists": lists}
-
-
 @router.get("/analyzers/{stock_code}")
 async def analyzers(stock_code: str):
     """已安装的分析插件(entry point `licai.analyzers`)对该股日K的解读。没装插件 = 空数组。"""
@@ -465,34 +437,6 @@ async def lhb_daily_list():
 # 没有这些维度。没接 provider 时统一返回 {available: false}, 前端据此不渲染对应模块;
 # provider 凭证失效返回 {need_login: true}, 引导去设置页重填。两者不能混, 见 providers/gateway。
 
-@router.get("/provider/plate-bidding")
-async def provider_plate_bidding_api():
-    """板块竞价异动: 当日集合竞价被抢筹的板块+领涨个股, 三分组。只有当日无历史。"""
-    from services.providers import gateway
-    return await gateway.call("plate_bidding")
-
-
-@router.get("/provider/hot-themes")
-async def provider_hot_themes_api():
-    """本月热门题材榜: 本月资金最热题材, 按热度降序。"""
-    from services.providers import gateway
-    return await gateway.call("hot_themes")
-
-
-@router.get("/provider/key-monitors")
-async def provider_key_monitors_api():
-    """交易所重点监控名单: current 监控中 / recent 近期结束。没接扩展数据源时 available=False。"""
-    from services.providers import gateway
-    return await gateway.call("key_monitors")
-
-
-@router.get("/provider/inst-position")
-async def provider_inst_position_api(date: str = ""):
-    """机构增仓/减仓榜(季报口径, 行业板块): 增仓榜+减仓榜。"""
-    from services.providers import gateway
-    return await gateway.call("inst_position", date or None)
-
-
 @router.get("/changes")
 async def market_changes_api(group: str = "全部"):
     """盘口异动事件流(同花顺式): 拉升/跳水/竞价 分组, 近30分钟市场脉搏。"""
@@ -644,13 +588,6 @@ async def market_volume_intraday_api(market: str = "两市"):
         return await market_volume_intraday(market)
     except Exception as e:
         return {"market": market, "points": [], "error": str(e)}
-
-
-@router.get("/sector-share")
-async def sector_share():
-    """板块占全市场成交额份额排行 + 较昨日/5日前份额变化(资金聚拢/退潮)。"""
-    from services.sector_share import sector_share_view
-    return await sector_share_view()
 
 
 @router.get("/watchlist")
@@ -1548,13 +1485,6 @@ async def etf_xray_mine():
     """在持场内 ETF 逐只透视。"""
     from services.etf_xray import my_etf_scan
     return await my_etf_scan()
-
-
-@router.get("/etf-xray/theme")
-async def etf_xray_theme(theme: str, top: int = 5):
-    """按主题找规模最大的前 N 只并透视(同主题避雷)。"""
-    from services.etf_xray import theme_scan
-    return await theme_scan(theme, min(max(top, 1), 8))
 
 
 # ============================================================

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { fetchJSON } from '../hooks/useApi'
 import SkeletonCard from './Skeleton'
 
@@ -9,7 +9,6 @@ const BADGE = {
   '有偏离': 'bg-warn/15 text-warn border-warn/40',
   '偏离显著': 'bg-bear/15 text-bear-bright border-bear/40',
 }
-const QUICK = ['红利', '家电', '半导体', '通信', '军工', '创新药', '白酒', '证券', '机器人', '人工智能']
 
 function EtfBlock({ x }) {
   const badgeCls = BADGE[x['警示']] || 'bg-surface-3 text-text-dim border-border-med'
@@ -66,84 +65,31 @@ function EtfBlock({ x }) {
   )
 }
 
-// mode: 'mine' = 我的ETF暴露(归【我的·配置建议】) | 'theme' = 题材ETF查询(归【市场·板块】)
-// 两种模式共用取数与渲染骨架, 只是入口和默认视角不同。
-export default function EtfXray({ mode = 'mine' }) {
-  const tab = mode
-  const [theme, setTheme] = useState('')
-  const [input, setInput] = useState('')
+// 我持有的 ETF 真实成分 vs 名称主题(归【我的·配置建议】)。题材 ETF 查询随市场页精简下线, 问答里仍可查。
+export default function EtfXray() {
   const [data, setData] = useState(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [err, setErr] = useState('')
 
-  const load = useCallback(async (t, th) => {
-    setLoading(true); setErr('')
-    try {
-      const url = t === 'mine' ? '/api/market/etf-xray/mine'
-        : `/api/market/etf-xray/theme?theme=${encodeURIComponent(th)}&top=5`
-      const d = await fetchJSON(url)
-      if (d.error) setErr(d.error)
-      setData(d)
-    } catch (e) { setErr(e?.message || '加载失败') }
-    finally { setLoading(false) }
-  }, [])
-
-  const goTheme = (th) => {
-    const t = (th || '').trim()
-    if (!t) return
-    setTheme(t); setInput(t); load('theme', t)
-  }
-
   useEffect(() => {
-    if (mode === 'mine') load('mine')
-    else if (QUICK.length) goTheme(QUICK[0])
-  // 依赖 [mode, load] 恒定, 首屏只跑一次; goTheme 每次渲染重建但不入依赖
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, load])
+    let alive = true
+    fetchJSON('/api/market/etf-xray/mine')
+      .then(d => { if (!alive) return; if (d.error) setErr(d.error); setData(d) })
+      .catch(e => alive && setErr(e?.message || '加载失败'))
+      .finally(() => alive && setLoading(false))
+    return () => { alive = false }
+  }, [])
 
   return (
     <div className="bg-surface-2 border border-border rounded-xl p-4 md:p-5">
       <div className="flex items-center gap-2 mb-2 flex-wrap">
-        <h3 className="text-[14px] font-semibold text-text-bright m-0">
-          {mode === 'mine' ? '我的 ETF 暴露' : '题材 ETF 透视'}
-        </h3>
-        <span className="text-[10.5px] text-text-muted">
-          {mode === 'mine' ? '我持有的 ETF 真实成分 vs 名称主题' : '季报真实成分 vs 名称主题 · 避雷挂羊头'}
-        </span>
+        <h3 className="text-[14px] font-semibold text-text-bright m-0">我的 ETF 暴露</h3>
+        <span className="text-[10.5px] text-text-muted">我持有的 ETF 真实成分 vs 名称主题</span>
       </div>
-
-      {tab === 'theme' && (
-        <div className="mb-3">
-          <div className="flex gap-2 mb-1.5">
-            <input value={input} onChange={e => setInput(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) goTheme(input) }}
-              placeholder="输入主题词, 如 红利 / 家电 / 半导体"
-              className="flex-1 text-[12px] px-3 py-1.5 rounded-lg bg-surface-3 border border-border text-text placeholder:text-text-muted focus:border-accent/50 outline-none" />
-            <button onClick={() => goTheme(input)} disabled={!input.trim()}
-              className="text-[12px] px-3 py-1.5 rounded-lg bg-accent/20 text-accent border border-accent/40 hover:bg-accent/30 disabled:opacity-40">
-              透视
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-1">
-            {QUICK.map(q => (
-              <button key={q} onClick={() => goTheme(q)}
-                className={`text-[10.5px] px-2 py-[2px] rounded-full border cursor-pointer ${theme === q ? 'border-accent text-accent bg-accent/10' : 'border-border-med text-text-dim hover:text-text'}`}>
-                {q}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {loading && <SkeletonCard bare rows={6} label={tab === 'mine' ? '透视在持 ETF…（季报+行业映射, 首次约 10-30 秒）' : `透视 ${theme} 主题…`} />}
+      {loading && <SkeletonCard bare rows={6} label="透视在持 ETF…（季报+行业映射, 首次约 10-30 秒）" />}
       {!loading && err && <div className="text-center py-4 text-bear text-[12px]">{err}</div>}
       {!loading && !err && data && (
         <>
-          {tab === 'theme' && data['总候选'] != null && (
-            <div className="text-[11px] text-text-muted mb-2">
-              名称含「{data.theme}」共 {data['总候选']} 只 · 只对比规模最大的 {data.rows?.length} 只
-            </div>
-          )}
           {(data.rows || []).map(x => <EtfBlock key={x.code} x={x} />)}
           {(data.rows || []).length === 0 && <div className="text-center py-4 text-text-dim text-[12px]">{data.note || '无数据'}</div>}
         </>

@@ -16,21 +16,11 @@ import TradePlans, { PlanToast, PLAN_EVENT } from './components/TradePlans'
 import Settings from './components/Settings'
 import EditModal from './components/EditModal'
 import TransactionHistory from './components/TransactionHistory'
-// 市场·开盘情绪
-import MorningBriefing from './components/MorningBriefing'
+// 盘面
 import SentimentThermometer from './components/SentimentThermometer'
-// 市场·板块
-import SectorShare from './components/SectorShare'
-import SectorMatrix from './components/SectorMatrix'
-import SectorOpportunities from './components/SectorOpportunities'
+// 我的·配置建议
 import EtfXray from './components/EtfXray'
-// 市场·大盘股池
 import MarketPools from './components/MarketPools'
-import AnalyzerLists from './components/AnalyzerLists'
-// 市场·资金机构 / 宏观 / 资讯
-import ProviderInstTheme from './components/ProviderInstTheme'
-import MacroDashboard from './components/MacroDashboard'
-import PortfolioNews from './components/PortfolioNews'
 // 我的·资金现金流
 import Cashflow from './components/Cashflow'
 // 我的·绩效基准
@@ -47,7 +37,8 @@ import EntryReview from './components/EntryReview'
 import PeriodReview from './components/PeriodReview'
 import ReviewPanorama from './components/panorama/ReviewPanorama'
 import ReviewPage from './components/ReviewPage'
-import { HolidayContext, MarketPanorama } from './components/DailyReview'
+import TabPage from './components/TabPage'
+import { HolidayContext, MarketPanorama } from './components/MarketPanorama'
 
 // 合法 view key。setView 与 hash 初始化共用 —— 只在初始化校验的话,
 // 运行时传入非法 key(历史上有已删视图的残留调用)会让内容区渲染成空白。
@@ -56,20 +47,26 @@ import { HolidayContext, MarketPanorama } from './components/DailyReview'
 const VIEWS = NAV.flatMap(s => s.items.map(i => i.key))
 const normalizeView = (v) => (VIEWS.includes(v) ? v : 'portfolio')
 
+const MARKET_TABS = [
+  { key: 'mood', label: '情绪·涨停' },
+  { key: 'rank', label: '榜单' },
+]
+const RETIRED_MARKET = ['open', 'sector', 'rankings', 'pools', 'capital', 'macro', 'news']
+
 // hash → view。初始化和 hashchange(前进/后退键) 共用这一份, 两处各写一份必然漂移。
 // 支持 #view?k=v 形式的 deep-link(子参数由各组件自行读取)。
 function resolveHash() {
   const raw = (window.location.hash || '').slice(1)
   const h = raw.split('?')[0]
-  // 退役 deep-link #rankings?t=pools: 股池不再是榜单的一个页签, 已经是【市场】下的
-  // 独立页。这是"整页搬走"而不是"页签改名", 所以在这里改派到那一页 —— 落回榜单
-  // 随便挑一个页签(会静默落到「涨幅」)给的是另一份数据, 等于骗人。
-  if (h === 'rankings' && new URLSearchParams(raw.split('?')[1] || '').get('t') === 'pools') {
-    // 改写 hash 会再触发一次 hashchange, 那一次 h 已是 pools、不再命中这个分支, 会收敛
-    try { window.location.hash = 'pools' } catch { /* 忽略, 视图已经切对了 */ }
-    // 走 normalizeView 而不是直接 return: 万一哪天 'pools' 从 NAV 里下掉,
-    // 这里跟着回落持仓页, 而不是把一个不存在的 key 塞进 state 渲染成空白。
-    return normalizeView('pools')
+  // 退役的市场页(开盘·情绪 / 板块 / 榜单 / 大盘·股池 / 资金·机构 / 宏观 / 资讯)并成了一页「盘面」。
+  // 旧链接改派过去: 榜单带着原来的查询参数(t / s 由榜单自己读)落到榜单页签, 其余落到情绪·涨停页签。
+  if (RETIRED_MARKET.includes(h)) {
+    const q = new URLSearchParams(raw.split('?')[1] || '')
+    const rank = h === 'rankings' && q.get('t') !== 'pools'
+    q.set('tab', rank ? 'rank' : 'mood')
+    if (!rank) q.delete('t')
+    try { window.location.hash = `market?${q}` } catch { /* 忽略, 视图已经切对了 */ }
+    return normalizeView('market')
   }
   // 退役 #panorama: 复盘全景并进了复盘页的「盘面 → 明日」标签
   if (h === 'panorama') {
@@ -234,7 +231,7 @@ export default function App() {
       <div className={`${PAD} space-y-3 md:space-y-4`}>
         <AllocationAdvisor />
         <AShareSectorGap />
-        <EtfXray mode="mine" />
+        <EtfXray />
       </div>
     ),
 
@@ -243,11 +240,11 @@ export default function App() {
         <ReviewPage
           market={() => (
             <>
-              <CardShell title="今日盘面" sub="全市场客观定格 · 情绪广度、主线、机构龙虎榜">
-                <div className="space-y-2"><HolidayContext /><MarketPanorama /></div>
-              </CardShell>
-              <CardShell title="复盘全景" sub="环境 → 情绪 → 主线 → 范围 → 扫描 → 消息 → 选择 → 计划 · 系统标签由你确认">
-                <ReviewPanorama />
+              <CardShell title="复盘全景" sub="今日盘面 → 环境 → 情绪 → 主线 → 范围 → 扫描 → 消息 → 选择 → 计划 · 系统标签由你确认">
+                <div className="space-y-3">
+                  <div className="space-y-2"><HolidayContext /><MarketPanorama /></div>
+                  <ReviewPanorama />
+                </div>
               </CardShell>
               <TradePlans />
             </>
@@ -263,57 +260,15 @@ export default function App() {
       </div>
     ),
 
-    open: () => (
-      <div className={`${PAD} space-y-3 md:space-y-4`}>
-        <MorningBriefing />
-        <SentimentThermometer />
-      </div>
-    ),
-
-    sector: () => (
-      <div className={`${PAD} space-y-3 md:space-y-4`}>
-        <SectorShare />
-        <SectorMatrix />
-        <SectorOpportunities />
-        <EtfXray mode="theme" />
-      </div>
-    ),
-
-    // 榜单是"占满一屏"的视图: 外壳撑满滚动区, 面板自己吃掉剩余高度。
-    // 原来面板写死 h-[calc(100vh-11rem)] —— 那 11rem 是照着某个窗口估的顶栏高度,
-    // 窗口一变高、顶栏一换行就对不上, 底下留出一条谁也用不上的空带。
-    rankings: () => (
-      <div className={`${PAD} h-full flex flex-col`}>
-        <Rankings />
-      </div>
-    ),
-
-    // 大盘·股池: 三列卡 + 连板梯队 + 历史分池回测表, 是"昨日涨停今天怎么样"的复盘面板,
-    // 信息形态跟榜单那种左列表+右K线天生冲突 —— 所以单独上页, 满宽铺开。
-    // MarketPools 的 onPick 可选, 不传就用它自带的 K 线弹窗。
-    pools: () => (
-      <div className={`${PAD} space-y-3 md:space-y-4`}>
-        <MarketPools />
-        <AnalyzerLists />
-      </div>
-    ),
-
-    capital: () => (
-      <div className={`${PAD} space-y-3 md:space-y-4`}>
-        <ProviderInstTheme standalone />
-      </div>
-    ),
-
-    macro: () => (
-      <div className={`${PAD} space-y-3 md:space-y-4`}>
-        <MacroDashboard />
-      </div>
-    ),
-
-    news: () => (
-      <div className={`${PAD} space-y-3 md:space-y-4`}>
-        <PortfolioNews />
-      </div>
+    // 盘面: 情绪·涨停(情绪温度计 + 涨停次日表现与连板梯队)与榜单两个页签。
+    // 榜单是"占满一屏"的视图(左列表 + 右 K 线, 面板自己吃掉剩余高度), 外壳只在这个页签撑满滚动区。
+    // 页签参数用 tab, 不用 t: t / s 是榜单自己的 deep-link 参数(#market?tab=rank&t=lhb&s=688008)。
+    market: () => (
+      <TabPage view="market" param="tab" tabs={MARKET_TABS}
+        className={(tab) => (tab === 'rank' ? `${PAD} h-full flex flex-col` : `${PAD} space-y-3 md:space-y-4`)}
+        render={(tab) => (tab === 'rank'
+          ? <div className="flex-1 min-h-0 flex flex-col mt-3"><Rankings /></div>
+          : <><SentimentThermometer /><MarketPools /></>)} />
     ),
 
     ask: () => (

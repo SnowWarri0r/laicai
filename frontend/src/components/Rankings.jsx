@@ -28,7 +28,7 @@ const BOARDS = ['全部', '主板', '创业板', '科创板', '北交所']
 export default function Rankings() {
   const [tab, setTab] = useState(() => {
     // deep-link: #rankings?t=inst 直达指定页签(旧 coiled/unbroken 併入 structure;
-    // 旧 t=pools 整页搬去了【市场·股池】, 在 App 的 view 初始化那里改派, 到不了这儿)
+    // 旧 t=pools 在 App 的 view 初始化那里改派到盘面的情绪·涨停页签, 到不了这儿)
     const q = new URLSearchParams((window.location.hash.split('?')[1] || ''))
     let t = q.get('t')
     if (t === 'coiled' || t === 'unbroken') t = 'structure'

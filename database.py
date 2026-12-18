@@ -87,31 +87,6 @@ CREATE TABLE IF NOT EXISTS app_config (
     value TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS unwind_plans (
-    stock_code TEXT PRIMARY KEY,
-    total_budget REAL NOT NULL,
-    used_budget REAL DEFAULT 0,
-    status TEXT DEFAULT 'active',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS unwind_tranches (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    stock_code TEXT NOT NULL,
-    idx INTEGER NOT NULL,
-    trigger_price REAL NOT NULL,
-    shares INTEGER NOT NULL,
-    requires_health TEXT DEFAULT 'any',
-    status TEXT DEFAULT 'pending',
-    triggered_at TIMESTAMP,
-    executed_at TIMESTAMP,
-    executed_price REAL,
-    sold_back_price REAL,
-    sold_back_at TIMESTAMP,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
 CREATE TABLE IF NOT EXISTS external_assets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     asset_type TEXT NOT NULL,       -- FUND / CRYPTO / BOT
@@ -137,15 +112,6 @@ CREATE TABLE IF NOT EXISTS position_actions (
     trade_date TEXT,
     fee REAL,                            -- 手续费 (CNY) 覆盖; NULL = 用 estimate_trade_fee 自动算
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS morning_briefings (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    stock_code TEXT NOT NULL,
-    briefing_date TEXT NOT NULL,
-    payload_json TEXT NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(stock_code, briefing_date)
 );
 
 -- 每日组合市值快照(收盘后记一次): 机器人/加密等无价史资产的真实市值序列,
@@ -688,13 +654,6 @@ async def init_db():
         cols = {row[1] for row in await cursor.fetchall()}
         if "purchase_date" not in cols:
             await db.execute("ALTER TABLE holdings ADD COLUMN purchase_date TEXT")
-        # Migration: add sold_back fields to unwind_tranches for T-sell tracking
-        cursor = await db.execute("PRAGMA table_info(unwind_tranches)")
-        cols = {row[1] for row in await cursor.fetchall()}
-        if "sold_back_price" not in cols:
-            await db.execute("ALTER TABLE unwind_tranches ADD COLUMN sold_back_price REAL")
-        if "sold_back_at" not in cols:
-            await db.execute("ALTER TABLE unwind_tranches ADD COLUMN sold_back_at TIMESTAMP")
         # Migration: add okx_algo_id + okx_bot_type to external_assets for auto-sync
         cursor = await db.execute("PRAGMA table_info(external_assets)")
         cols = {row[1] for row in await cursor.fetchall()}
@@ -1405,131 +1364,6 @@ async def delete_ask_session(session_id: int) -> None:
         await db.close()
 
 
-# --- Unwind Plan CRUD ---
-
-async def save_unwind_plan(stock_code: str, total_budget: float, status: str = "active"):
-    db = await get_db()
-    try:
-        await db.execute(
-            """INSERT INTO unwind_plans (stock_code, total_budget, status)
-               VALUES (?, ?, ?)
-               ON CONFLICT(stock_code) DO UPDATE SET
-                 total_budget = excluded.total_budget,
-                 status = excluded.status,
-                 updated_at = CURRENT_TIMESTAMP""",
-            (stock_code, total_budget, status),
-        )
-        await db.commit()
-    finally:
-        await db.close()
-
-
-async def get_unwind_plan(stock_code: str) -> dict | None:
-    db = await get_db()
-    try:
-        cursor = await db.execute("SELECT * FROM unwind_plans WHERE stock_code = ?", (stock_code,))
-        row = await cursor.fetchone()
-        return dict(row) if row else None
-    finally:
-        await db.close()
-
-
-async def get_all_unwind_plans() -> list[dict]:
-    db = await get_db()
-    try:
-        cursor = await db.execute("SELECT * FROM unwind_plans ORDER BY stock_code")
-        rows = await cursor.fetchall()
-        return [dict(r) for r in rows]
-    finally:
-        await db.close()
-
-
-async def delete_unwind_plan(stock_code: str):
-    db = await get_db()
-    try:
-        await db.execute("DELETE FROM unwind_tranches WHERE stock_code = ?", (stock_code,))
-        await db.execute("DELETE FROM unwind_plans WHERE stock_code = ?", (stock_code,))
-        await db.commit()
-    finally:
-        await db.close()
-
-
-async def update_unwind_used_budget(stock_code: str, used_budget: float):
-    db = await get_db()
-    try:
-        await db.execute(
-            "UPDATE unwind_plans SET used_budget = ?, updated_at = CURRENT_TIMESTAMP WHERE stock_code = ?",
-            (used_budget, stock_code),
-        )
-        await db.commit()
-    finally:
-        await db.close()
-
-
-# --- Tranche CRUD ---
-
-async def add_tranche(stock_code: str, idx: int, trigger_price: float, shares: int, requires_health: str = "any"):
-    db = await get_db()
-    try:
-        await db.execute(
-            """INSERT INTO unwind_tranches (stock_code, idx, trigger_price, shares, requires_health)
-               VALUES (?, ?, ?, ?, ?)""",
-            (stock_code, idx, trigger_price, shares, requires_health),
-        )
-        await db.commit()
-    finally:
-        await db.close()
-
-
-async def get_tranches(stock_code: str) -> list[dict]:
-    db = await get_db()
-    try:
-        cursor = await db.execute(
-            "SELECT * FROM unwind_tranches WHERE stock_code = ? ORDER BY idx",
-            (stock_code,),
-        )
-        rows = await cursor.fetchall()
-        return [dict(r) for r in rows]
-    finally:
-        await db.close()
-
-
-async def get_tranche(tranche_id: int) -> dict | None:
-    db = await get_db()
-    try:
-        cursor = await db.execute("SELECT * FROM unwind_tranches WHERE id = ?", (tranche_id,))
-        row = await cursor.fetchone()
-        return dict(row) if row else None
-    finally:
-        await db.close()
-
-
-async def clear_tranches(stock_code: str):
-    db = await get_db()
-    try:
-        await db.execute(
-            "DELETE FROM unwind_tranches WHERE stock_code = ? AND status = 'pending'",
-            (stock_code,),
-        )
-        await db.commit()
-    finally:
-        await db.close()
-
-
-async def mark_tranche_executed(tranche_id: int, executed_price: float):
-    db = await get_db()
-    try:
-        await db.execute(
-            """UPDATE unwind_tranches
-               SET status = 'executed', executed_price = ?, executed_at = CURRENT_TIMESTAMP
-               WHERE id = ?""",
-            (executed_price, tranche_id),
-        )
-        await db.commit()
-    finally:
-        await db.close()
-
-
 # --- External assets (ETFs / funds / crypto / bots) ---
 
 async def list_external_assets(include_closed: bool = False) -> list[dict]:
@@ -1655,35 +1489,6 @@ async def reassign_external_actions(source_id: int, target_id: int) -> int:
         await db.close()
 
 
-async def mark_tranche_sold_back(tranche_id: int, sold_price: float):
-    """Record the sell-leg of a tranche (做T 回收). Tranche remains 'executed'
-    so it stays in the ladder; status of sell leg is tracked via sold_back_price."""
-    db = await get_db()
-    try:
-        await db.execute(
-            """UPDATE unwind_tranches
-               SET sold_back_price = ?, sold_back_at = CURRENT_TIMESTAMP
-               WHERE id = ?""",
-            (sold_price, tranche_id),
-        )
-        await db.commit()
-    finally:
-        await db.close()
-
-
-async def clear_tranche_sold_back(tranche_id: int):
-    """Undo the sell leg."""
-    db = await get_db()
-    try:
-        await db.execute(
-            "UPDATE unwind_tranches SET sold_back_price = NULL, sold_back_at = NULL WHERE id = ?",
-            (tranche_id,),
-        )
-        await db.commit()
-    finally:
-        await db.close()
-
-
 # --- Position Actions Log ---
 
 async def log_position_action(stock_code: str, action_type: str, price: float, shares: int,
@@ -1785,50 +1590,6 @@ async def delete_position_action(action_id: int):
     try:
         await db.execute("DELETE FROM position_actions WHERE id = ?", (action_id,))
         await db.commit()
-    finally:
-        await db.close()
-
-
-# --- Morning Briefings ---
-
-async def save_briefing(stock_code: str, briefing_date: str, payload_json: str):
-    db = await get_db()
-    try:
-        await db.execute(
-            """INSERT INTO morning_briefings (stock_code, briefing_date, payload_json)
-               VALUES (?, ?, ?)
-               ON CONFLICT(stock_code, briefing_date) DO UPDATE SET
-                 payload_json = excluded.payload_json,
-                 created_at = CURRENT_TIMESTAMP""",
-            (stock_code, briefing_date, payload_json),
-        )
-        await db.commit()
-    finally:
-        await db.close()
-
-
-async def get_briefings_for_date(briefing_date: str) -> list[dict]:
-    db = await get_db()
-    try:
-        cursor = await db.execute(
-            "SELECT * FROM morning_briefings WHERE briefing_date = ? ORDER BY stock_code",
-            (briefing_date,),
-        )
-        rows = await cursor.fetchall()
-        return [dict(r) for r in rows]
-    finally:
-        await db.close()
-
-
-async def get_latest_briefing(stock_code: str) -> dict | None:
-    db = await get_db()
-    try:
-        cursor = await db.execute(
-            "SELECT * FROM morning_briefings WHERE stock_code = ? ORDER BY briefing_date DESC LIMIT 1",
-            (stock_code,),
-        )
-        row = await cursor.fetchone()
-        return dict(row) if row else None
     finally:
         await db.close()
 

@@ -292,10 +292,7 @@ def test_market_endpoints_say_unavailable_without_a_provider():
     """没接入时这些路由要**成功返回** available=false, 而不是 4xx/5xx ——
     前端据此静默不渲染那几块; 报错的话会在界面上留下一串红字。"""
     c = _client()
-    for url in ("/api/market/provider/plate-bidding",
-                "/api/market/provider/hot-themes",
-                "/api/market/provider/inst-position",
-                "/api/market/provider/stock-lhb/600000"):
+    for url in ("/api/market/provider/stock-lhb/600000",):
         r = c.get(url)
         assert r.status_code == 200, url
         assert r.json()["available"] is False, url
