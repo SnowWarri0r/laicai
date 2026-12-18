@@ -22,7 +22,7 @@ import statistics
 from datetime import date, timedelta
 from pathlib import Path
 
-ER_WAIT = 20          # 秒: 等买点回看的上限; 首次计算要拉 K 线, 超时就先不出依赖它的几条
+ER_WAIT = 8           # 秒: 等买点回看的上限; 首次计算要拉 K 线, 超时就先不出依赖它的几条(启动时已预热)
 
 # type → 说明。params: [(key, 标签, 单位)]; unit: 计数对象
 CHECKS = {
@@ -50,7 +50,7 @@ CHECKS = {
                           "desc": "只看每轮连亏之后的第一次买入。"},
     "rebuy_cleared": {"label": "清仓后很快买回", "unit": "次买回", "params": [("days", "清仓后几天内买回", "天")],
                       "desc": "持股归零之后的下一次买入, 与清仓日相隔的自然日不超过阈值算违反。"},
-    "same_day_round": {"label": "同一标的同日既买又卖", "unit": "个标的日", "params": [],
+    "same_day_round": {"label": "同一标的同日既买又卖", "unit": "次买入", "params": [],
                        "desc": "同一标的同一天两个方向都有成交。"},
     "overtrade": {"label": "单日买入次数过多", "unit": "个交易日", "params": [("n", "单日买入决策 >", "次")],
                   "desc": "按决策计, 同一标的同一天多笔算一次。"},
@@ -66,6 +66,14 @@ CHECKS = {
 def _path() -> Path:
     from services.rule_library import _mine_dir
     return Path(os.environ.get("LICAI_DISCIPLINE") or _mine_dir() / "discipline.json").expanduser()
+
+
+def rules_version() -> str:
+    """清单文件的修改时间; 复盘点评的缓存带上它, 改了清单旧点评就不再用。"""
+    try:
+        return str(_path().stat().st_mtime_ns)
+    except OSError:
+        return "0"
 
 
 def default_rules() -> list[dict]:
@@ -195,7 +203,7 @@ def _stats(keys: list, entries: dict) -> dict | None:
         return None
     f = lambda k: [e[k] for e in es if e.get(k) is not None]  # noqa: E731
     r5, r20, ex20 = f("r5_pct"), f("r20_pct"), f("ex20_pct")
-    return {"n": len(es), "n20": len(r20),
+    return {"n": len(es), "n5": len(r5), "n20": len(r20),
             "mean5": round(statistics.mean(r5), 2) if r5 else None,
             "mean20": round(statistics.mean(r20), 2) if r20 else None,
             "ex20": round(statistics.mean(ex20), 2) if ex20 else None,
@@ -310,7 +318,9 @@ def _check(ctype: str, p: dict, ds: list[dict], ctx: dict, inwin) -> tuple[list,
             if inwin(d["date"]):
                 sides.setdefault((d["code"], d["date"]), {})[d["side"]] = d
         for k, sd in sides.items():
-            app.append(k if "B" in sd else None)
+            if "B" not in sd:
+                continue
+            app.append(k)
             if len(sd) == 2:
                 bad.append(k)
                 rows.append(_row(sd["B"], "同一天既买又卖"))
@@ -354,6 +364,16 @@ def _check(ctype: str, p: dict, ds: list[dict], ctx: dict, inwin) -> tuple[list,
 # ── 上下文数据 ──────────────────────────────────────────
 
 _er_task: "asyncio.Task | None" = None
+
+
+async def prewarm() -> None:
+    """启动时把买点回看算好, 第一次打开纪律账单不用等。"""
+    if not any(r.get("enabled") for r in load_rules()["rules"]):
+        return
+    try:
+        await _entries_task()
+    except Exception as e:  # noqa: BLE001
+        print(f"[discipline] 买点回看预热失败: {e}")
 
 
 def _entries_task() -> "asyncio.Task":
@@ -473,7 +493,8 @@ async def report(period: str = "all") -> dict:
         uses_entries = ctype in ("chase_up", "buy_day_high", "after_run", "risk_high")
         out.append({"id": r["id"], "title": r["title"], "text": r.get("text", ""), "refs": r.get("refs") or [],
                     "type": ctype, "params": p, "unit": CHECKS[ctype]["unit"],
-                    "n": len(app), "n_bad": len(rows) if ctype in ("pause_after_losses", "overtrade") else len(bad),
+                    "n": len({k[1] for k in app}) if ctype == "overtrade" else len(app),
+                    "n_bad": len(rows) if ctype in ("pause_after_losses", "overtrade") else len(bad),
                     "rows": sorted(rows, key=lambda x: x["date"], reverse=True)[:30],
                     "outcome": {"bad": _stats(bad_keys, ctx["entries"]), "ok": _stats(ok_keys, ctx["entries"])},
                     "waiting": uses_entries and not ctx["entries_ready"]})

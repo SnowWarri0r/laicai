@@ -360,9 +360,9 @@ The Review page has two tabs: "Market → tomorrow" looks at the market and sets
 
 - **Equity curve**: daily portfolio value rebuilt from trades and price history as a TWR; HK and US holdings add Hang Seng, S&P and Nasdaq benchmarks aligned to each market's calendar; daily closing snapshots calibrate historical value.
 - **Period statistics**: A-shares and funds counted together, splits not counted as trades.
-- **Period review**: by year or month, buy/sell decision counts and turnover, trading costs, realized P&L bucketed by holding period, per-market fills, and 5- and 20-day results after this period's buys. A "trading behavior" block is computed from fills alone: same-day buy and sell, buying back after fully exiting (with names and counts), buying in the top of the day's range (above 80%) and adding more than 3% below position cost; the last two are shown next to the results of all other buys.
+- **Period review**: by year or month, buy/sell decision counts and turnover, trading costs, realized P&L bucketed by holding period, per-market fills, and 5- and 20-day results after this period's buys.
 - **Discipline ledger**: you keep your own discipline list (a local JSON, default `~/data/rule-library-mine/discipline.json`, override with `LICAI_DISCIPLINE`; never shipped with the repository). Each rule can carry one mechanical check with your own numbers: buying after a big intraday rise, buying near the day's high, averaging down below cost, buying after a big 20-day run, chasing a high limit-up streak, buying a top crash-risk decile, single position over a cap, selling a loser only beyond the stop size, not pausing after consecutive losses, sizing up after consecutive losses, rebuying soon after clearing, buying and selling the same stock on one day, too many buys in a day, opening positions outside the plan (the review panorama's three lanes and the trade plan), and opening positions when the environment or sentiment label rules it out. For today / week / month / overall it reports how many trades each rule applied to, how many broke it and which ones, and compares the 20-day result after buys that broke it with buys that kept it. Rules with blank numbers are skipped; rules without a check are left to the AI review. The list is edited on the page, and each rule can record its sources (the local rule library, the trading handbook or your own rules).
-- **AI review**: uses the TWR figures and that day's look-through exposure; the ledger's results go to the model as facts, and the model writes notes keyed by rule id that appear under each rule. It evaluates only what already happened.
+- **AI review**: uses the TWR figures and that day's look-through exposure; the ledger's results go to the model as facts, and the model writes notes keyed by rule id that appear under each rule. It evaluates only what already happened. The Q&A agent can read the same results through `get_discipline_report`.
 - **Holiday context**: within 7 trading days before and 5 after the Spring Festival and National Day holidays, shows days until the break and how the CSI 1000 and SSE Composite behaved around the same holiday in past years.
 
 </details>
@@ -761,7 +761,7 @@ licai/
 │   ├── etf_xray            # ETF theme X-ray
 │   ├── discipline          # discipline list and per-trade checks
 │   ├── entry_review        # entry review
-│   ├── period_review       # period review and trading behavior
+│   ├── period_review       # period review
 │   ├── abnormal_move       # abnormal-move deviation
 │   ├── topbottom           # top-bottom line position
 │   ├── etf_burst           # broad ETF intraday volume burst

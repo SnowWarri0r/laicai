@@ -22,48 +22,6 @@ function Stat({ label, value, sub, cls = 'text-text-bright' }) {
 }
 
 // 一类买入与其余买入的结果并排: 5 日平均 / 20 日平均(已满 20 日的)
-function VsLine({ g }) {
-  const o = g.others || {}
-  const cell = (a, b, k) => <>
-    <span className={`font-mono ${pctCls(a[k])}`}>{pct(a[k])}</span>
-    <span className="text-text-muted"> (其余 <span className={`font-mono ${pctCls(b[k])}`}>{pct(b[k])}</span>)</span>
-  </>
-  return <span>5 日平均 {cell(g, o, 'mean5_pct')}{(g.n_done > 0 || o.n_done > 0) && <>; 20 日平均 {cell(g, o, 'mean20_pct')}</>}</span>
-}
-
-function Behavior({ be }) {
-  const chip = (k, txt) => <span key={k} className="inline-block px-1.5 py-[1px] mr-1 mb-1 rounded bg-surface-3 text-[10.5px] text-text-dim">{txt}</span>
-  const bh = be.buy_high, ab = be.add_below_cost
-  return (
-    <div>
-      <div className="text-[10.5px] text-text-muted tracking-wider mb-1">成交行为</div>
-      <div className="text-[12px] text-text-dim leading-relaxed space-y-1.5">
-        <div>
-          同日既买又卖 <span className="font-mono text-text-bright">{be.same_day.n}</span> 次
-          {be.same_day.n > 0 && <div className="mt-0.5">{be.same_day.items.slice(0, 8).map(x => chip(x.code + x.date, `${x.name} ${x.date.slice(5)}`))}</div>}
-        </div>
-        <div>
-          清仓后又买回 <span className="font-mono text-text-bright">{be.reentry.n}</span> 次{be.reentry.codes > 0 && <>, 涉及 {be.reentry.codes} 只</>}
-          {be.reentry.n > 0 && <div className="mt-0.5">{be.reentry.items.slice(0, 8).map(x => chip(x.code, `${x.name}${x.n > 1 ? ` ×${x.n}` : ''}`))}</div>}
-        </div>
-        {bh.n + (bh.others?.n || 0) > 0 && (
-          <div className={bh.n < FEW ? 'opacity-80' : ''}>
-            买在当日高位(当天区间 80% 以上) <span className="font-mono text-text-bright">{bh.n}</span> 次, 占买入 {rate(bh.share)}
-            {bh.n > 0 && <>; <VsLine g={bh} /></>}
-          </div>
-        )}
-        {ab.n + (ab.others?.n || 0) > 0 && (
-          <div className={ab.n < FEW ? 'opacity-80' : ''}>
-            低于持仓成本 3% 以上时加仓 <span className="font-mono text-text-bright">{ab.n}</span> 次, 占加仓 {rate(ab.share)}
-            {ab.n > 0 && <>; <VsLine g={ab} /></>}
-          </div>
-        )}
-      </div>
-      <div className="text-[10px] text-text-muted leading-relaxed mt-1">{be.note}</div>
-    </div>
-  )
-}
-
 // 期间复盘: 按年/月汇总交易次数与换手、费用、持有期分布、买点之后的结果
 export default function PeriodReview() {
   const [period, setPeriod] = useState('')
@@ -80,7 +38,7 @@ export default function PeriodReview() {
   useEffect(() => { load('') }, [load])
 
   const pick = (p) => { setPeriod(p); load(p) }
-  const tr = d?.trading, fe = d?.fees, ho = d?.holding, en = d?.entries, be = d?.behavior
+  const tr = d?.trading, fe = d?.fees, ho = d?.holding, en = d?.entries
 
   return (
     <div className="bg-surface-2 border border-border rounded-xl p-4 md:p-5">
@@ -189,7 +147,6 @@ export default function PeriodReview() {
                   </div>
                 )}
               </div>
-              {be && <Behavior be={be} />}
             </div>
           </div>
 

@@ -75,10 +75,29 @@ def test_entry_based_check_and_window():
 def test_same_day_round_and_overtrade():
     ds = dc.decisions([_t("R1", "2026-07-01", "B", 10.0, 100), _t("R1", "2026-07-01", "S", 10.5, 100),
                        _t("R2", "2026-07-01", "B", 10.0, 100), _t("R3", "2026-07-01", "B", 10.0, 100)])
-    _a, bad, _ = dc._check("same_day_round", {}, ds, CTX, ALL)
-    assert bad == [("R1", "2026-07-01")]
+    app, bad, _ = dc._check("same_day_round", {}, ds, CTX, ALL)
+    assert len(app) == 3 and bad == [("R1", "2026-07-01")]
     _a, bad, rows = dc._check("overtrade", {"n": 2}, ds, CTX, ALL)
     assert len(bad) == 3 and "买入 3 次" in rows[0]["detail"]
+
+
+def test_overtrade_counts_days(tmp_path, monkeypatch):
+    import asyncio
+    p = tmp_path / "d.json"
+    p.write_text(json.dumps({"rules": [{"id": "o", "title": "t", "enabled": True,
+                                        "check": {"type": "overtrade", "params": {"n": 1}}}]}))
+    monkeypatch.setenv("LICAI_DISCIPLINE", str(p))
+
+    async def fake_trades():
+        return [_t("A", "2026-07-01", "B", 1.0, 100), _t("B", "2026-07-01", "B", 1.0, 100),
+                _t("C", "2026-07-02", "B", 1.0, 100)]
+
+    async def fake_ctx(need):
+        return dict(CTX)
+    monkeypatch.setattr("services.period_review.load_trades", fake_trades)
+    monkeypatch.setattr(dc, "_context", fake_ctx)
+    r = asyncio.run(dc.report("all"))["rules"][0]
+    assert r["n"] == 2 and r["n_bad"] == 1
 
 
 def test_window():

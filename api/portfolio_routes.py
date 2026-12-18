@@ -683,7 +683,8 @@ async def trade_review_ai(period: str = "all", force: int = 0):
     from services import llm_client
 
     period = period if period in ("all", "day", "week", "month") else "all"
-    ck = f"trade_review_ai_{period}"
+    from services.discipline import rules_version
+    ck = f"trade_review_ai_{period}_{rules_version()}"
     if not force:
         c = _ai_review_cache.get(ck)
         if c and time.time() - c[1] < _AI_REVIEW_TTL:

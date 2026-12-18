@@ -30,14 +30,20 @@ function pct(v) {
   return v == null ? '–' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`
 }
 
+// 两边都有 20 日结果时比 20 日; 本期买入还没满 20 个交易日(日/周/月常见)时退到 5 日
 function Outcome({ o }) {
   const b = o?.bad, k = o?.ok
-  if (!b?.n20 || !k?.n20) return null
-  const thin = b.n20 < 10 || k.n20 < 10
+  if (!b || !k) return null
+  const use20 = b.n20 > 0 && k.n20 > 0
+  const [nb, nk] = use20 ? [b.n20, k.n20] : [b.n5, k.n5]
+  if (!nb || !nk) return null
+  const [mb, mk] = use20 ? [b.mean20, k.mean20] : [b.mean5, k.mean5]
+  const thin = nb < 10 || nk < 10
+  const tip = use20 ? `买入后第 20 个交易日的涨跌(相对中证1000: 违反 ${pct(b.ex20)} / 遵守 ${pct(k.ex20)})。` : '买入后第 5 个交易日的涨跌, 20 日结果还没出来。'
   return (
     <div className={`text-[10.5px] tabular-nums mt-1 ${thin ? 'text-text-muted' : 'text-text-dim'}`}
-      title={`买入后第 20 个交易日的涨跌(相对中证1000: 违反 ${pct(b.ex20)} / 遵守 ${pct(k.ex20)})。${thin ? '有一边不到 10 次, 只当参考。' : ''}`}>
-      之后 20 日 违反的平均 {pct(b.mean20)}（{b.n20} 次）· 遵守的 {pct(k.mean20)}（{k.n20} 次）
+      title={tip + (thin ? '有一边不到 10 次, 只当参考。' : '')}>
+      之后 {use20 ? 20 : 5} 日 违反的平均 {pct(mb)}（{nb} 次）· 遵守的 {pct(mk)}（{nk} 次）
     </div>
   )
 }
@@ -53,7 +59,6 @@ function RuleRow({ r, note, checks }) {
         <Refs refs={r.refs} />
         <span className="ml-auto shrink-0 text-[11.5px] tabular-nums">
           {r.waiting ? <span className="text-text-muted">买点数据计算中</span>
-            : r.n === 0 ? <span className="text-text-muted">无适用{r.unit.replace(/^次|^个/, '')}</span>
             : <>
                 <span className={hit ? 'text-warn' : 'text-text-dim'}>违反 {r.n_bad}</span>
                 <span className="text-text-muted"> / {r.n} {r.unit}</span>
@@ -123,11 +128,20 @@ export default function DisciplineLedger({ period, notes, onRulesSaved }) {
           还没有启用的纪律。点「编辑清单」从候选里勾选要遵守的几条, 数值类的(仓位上限、几板不追等)由你来填。
         </div>
       )}
-      {rep && rep.rules.length > 0 && (
-        <div className="rounded-lg border border-border-subtle px-3">
-          {rep.rules.map(r => <RuleRow key={r.id} r={r} note={noteOf(r.id)} checks={checks} />)}
-        </div>
-      )}
+      {rep && rep.rules.length > 0 && (() => {
+        const hit = rep.rules.filter(r => r.n > 0 || r.waiting)
+        const idle = rep.rules.filter(r => r.n === 0 && !r.waiting)
+        return (
+          <div className="rounded-lg border border-border-subtle px-3">
+            {hit.map(r => <RuleRow key={r.id} r={r} note={noteOf(r.id)} checks={checks} />)}
+            {idle.length > 0 && (
+              <div className="py-2 text-[11px] text-text-muted" title={idle.map(r => `${r.id} ${r.title}`).join('\n')}>
+                {rep.period_label}没有涉及: {idle.map(r => r.title).join('、')}
+              </div>
+            )}
+          </div>
+        )
+      })()}
       {rep && rep.manual.length > 0 && (
         <div className="mt-2 rounded-lg border border-border-subtle px-3 py-1.5">
           <div className="text-[10px] text-text-muted tracking-wider mb-0.5">成交里核对不了的 · 由复盘点评对照</div>
