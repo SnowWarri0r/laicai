@@ -529,6 +529,17 @@ def _fetch_tencent_quotes(stock_codes: list[str]) -> dict:
     return _parse_tencent_quotes(resp.text)
 
 
+def _fill_zero_price(q: dict) -> dict:
+    """集合竞价开始前(约 9:15 前)和停牌时, 新浪/腾讯 A 股行情的现价是 0、昨收正常。
+    现价按昨收计、涨跌按 0, 并标 price_fallback, 下游市值与当日盈亏照常算(不会把整仓算成亏光)。"""
+    if float(q.get("price") or 0) <= 0 and float(q.get("prev_close") or 0) > 0:
+        q["price"] = q["prev_close"]
+        q["change_pct"] = 0
+        q["amplitude"] = 0
+        q["price_fallback"] = "prev_close"
+    return q
+
+
 async def get_realtime_quotes(stock_codes: list[str]) -> dict:
     """Get real-time quotes for A/HK/US stock holdings via Sina Finance (A 股取不到时退到腾讯)."""
     if not stock_codes:
@@ -560,6 +571,8 @@ async def get_realtime_quotes(stock_codes: list[str]) -> dict:
                     got.update(await asyncio.to_thread(_fetch_tencent_quotes, missing))
                 except Exception as e:  # noqa: BLE001
                     print(f"[market_data] 腾讯 A 股行情也失败: {e}")
+            for q in got.values():
+                _fill_zero_price(q)
             result.update(got)
 
         async def fetch_one(code: str):

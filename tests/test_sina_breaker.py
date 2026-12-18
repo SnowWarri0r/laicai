@@ -79,3 +79,11 @@ def test_a_share_falls_back_to_tencent_without_dropping_others(monkeypatch):
     r = asyncio.run(md.get_realtime_quotes(["688901", "US.ZZTEST"]))
     assert r["688901"]["source"] == "tencent"
     assert r["US.ZZTEST"]["price"] == 20.0 and r["US.ZZTEST"]["fx_rate"] == 7.0
+
+
+def test_zero_price_before_auction_falls_back_to_prev_close(monkeypatch):
+    zero = _TX.replace("~10.50~10.00~", "~0.00~10.00~")
+    monkeypatch.setattr(md, "_fetch_sina_quotes", lambda codes: md._parse_tencent_quotes(zero))
+    md._cache.clear()
+    q = asyncio.run(md.get_realtime_quotes(["688901"]))["688901"]
+    assert q["price"] == 10.0 and q["change_pct"] == 0 and q["price_fallback"] == "prev_close"
