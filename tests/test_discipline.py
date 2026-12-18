@@ -119,3 +119,25 @@ def test_rules_file_roundtrip(tmp_path, monkeypatch):
     assert dc.missing_params({"check": {"type": "pause_after_losses", "params": {"n": 3}}}) == ["之后不买入的天数"]
     with pytest.raises(ValueError):
         dc.save_rules([{"id": "x3", "check": {"type": "nope"}}])
+
+
+def test_report_for_one_code(tmp_path, monkeypatch):
+    import asyncio
+    p = tmp_path / "d.json"
+    p.write_text(json.dumps({"rules": [{"id": "a", "title": "t", "enabled": True,
+                                        "check": {"type": "avg_down", "params": {"pct": 3}}}]}))
+    monkeypatch.setenv("LICAI_DISCIPLINE", str(p))
+
+    async def fake_trades():
+        return [_t("A", "2026-07-01", "B", 10.0, 100), _t("A", "2026-07-03", "B", 9.0, 100),
+                _t("B", "2026-07-01", "B", 10.0, 100), _t("B", "2026-07-02", "B", 8.0, 100),
+                _t("B", "2026-07-06", "B", 12.0, 100)]
+
+    async def fake_ctx(need):
+        return dict(CTX)
+    monkeypatch.setattr("services.period_review.load_trades", fake_trades)
+    monkeypatch.setattr(dc, "_context", fake_ctx)
+    r = asyncio.run(dc.report("all", "B"))["rules"][0]
+    assert r["stock"] == {"applied": ["2026-07-02", "2026-07-06"], "violated": ["2026-07-02"]}
+    assert [x["code"] for x in r["rows"]] == ["B"]
+    assert "stock" not in asyncio.run(dc.report("all"))["rules"][0]

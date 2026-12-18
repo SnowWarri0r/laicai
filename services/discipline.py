@@ -473,8 +473,9 @@ def window(period: str, trade_dates: list[str], today: date | None = None) -> tu
     return "0000-00-00", "9999-99-99", "全部"
 
 
-async def report(period: str = "all") -> dict:
-    """按纪律清单逐条核对这段时间的成交 → {period_label, rules: [...], manual: [...], pending: [...]}"""
+async def report(period: str = "all", code: str | None = None) -> dict:
+    """按纪律清单逐条核对这段时间的成交 → {period_label, rules: [...], manual: [...], pending: [...]}
+    给了 code 时, 每条规则多一个 stock: 这只票被核对到的日期和违反的日期, rows 也只留这只票。"""
     from services.period_review import load_trades
     data = load_rules()
     enabled = [r for r in data["rules"] if r.get("enabled")]
@@ -498,6 +499,12 @@ async def report(period: str = "all") -> dict:
                     "rows": sorted(rows, key=lambda x: x["date"], reverse=True)[:30],
                     "outcome": {"bad": _stats(bad_keys, ctx["entries"]), "ok": _stats(ok_keys, ctx["entries"])},
                     "waiting": uses_entries and not ctx["entries_ready"]})
+        if code:
+            mine = lambda ks: sorted({k[1] for k in ks if isinstance(k, tuple) and len(k) > 1 and k[0] == code})  # noqa: E731
+            o = out[-1]
+            vio = set(mine(bad)) | {x["date"] for x in o["rows"] if x.get("code") == code}
+            o["rows"] = [x for x in o["rows"] if x.get("code") == code or (not x.get("code") and x["date"] in vio)]
+            o["stock"] = {"applied": sorted(set(mine(app)) | vio), "violated": sorted(vio)}
     return {"period": period, "period_label": label, "start": start, "end": end,
             "n_decisions": sum(1 for d in ds if inwin(d["date"])),
             "rules": out,
