@@ -21,8 +21,6 @@ import SentimentThermometer from './components/SentimentThermometer'
 // 我的·配置建议
 import EtfXray from './components/EtfXray'
 import MarketPools from './components/MarketPools'
-// 我的·资金现金流
-import Cashflow from './components/Cashflow'
 // 我的·绩效基准
 import BenchmarkCompare from './components/BenchmarkCompare'
 import SectorRadar from './components/SectorRadar'
@@ -203,12 +201,6 @@ export default function App() {
           onAdd={handleHoldingChange}
           dataVersion={dataVersion}
         />
-      </div>
-    ),
-
-    cashflow: () => (
-      <div className={`${PAD} space-y-3 md:space-y-4`}>
-        <Cashflow />
       </div>
     ),
 

@@ -7,7 +7,6 @@ const ICONS = {
   memory: <><path d="M7 3h10a1 1 0 011 1v17l-6-4-6 4V4a1 1 0 011-1z" /><path d="M10 8h4M10 11h4" /></>,
   ask: <><rect x="4" y="5" width="16" height="12" rx="2" /><path d="M8 21l4-4M8 9h8M8 12h5" /></>,
   settings: <><circle cx="12" cy="12" r="3" /><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" /></>,
-  cashflow: <><path d="M3 7h18v10H3z" /><circle cx="12" cy="12" r="2.5" /><path d="M7 12h.01M17 12h.01" /></>,
   performance: <><path d="M4 19h16" /><path d="M6 16V9M11 16V5M16 16v-4" /></>,
   allocation: <><circle cx="12" cy="12" r="8" /><path d="M12 4v8l7 3" /></>,
 }
@@ -22,7 +21,6 @@ const ICONS = {
 export const NAV = [
   { group: '我的', items: [
     { key: 'portfolio',   label: '持仓' },
-    { key: 'cashflow',    label: '资金·现金流' },
     { key: 'performance', label: '绩效·基准' },
     { key: 'allocation',  label: '配置建议' },
     { key: 'review',      label: '复盘' },

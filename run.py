@@ -45,7 +45,6 @@ from api.panorama_routes import router as panorama_router
 from api.watch_routes import router as watch_router
 from api.assets_routes import router as assets_router
 from api.sector_routes import router as sector_router
-from api.cashflow_routes import router as cashflow_router
 from api.export_routes import router as export_router
 from api.dca_routes import router as dca_router
 from api.ask_routes import router as ask_router
@@ -205,7 +204,6 @@ app.include_router(panorama_router)
 app.include_router(watch_router)
 app.include_router(assets_router)
 app.include_router(sector_router)
-app.include_router(cashflow_router)
 app.include_router(export_router)
 app.include_router(dca_router)
 app.include_router(ask_router)

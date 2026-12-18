@@ -83,7 +83,6 @@ The sidebar is split by one question: does it concern my own money or not. The Q
 | Group | Page | Contents |
 |---|---|---|
 | Mine | Holdings | [Unified dashboard](#unified-dashboard), trade history, entry forms, trade plans |
-| | Cash flow | Monthly income, spending, net savings and disposable budget |
 | | Performance | Benchmark comparison, [sector radar](#sentiment-and-limit-ups), [equity curve](#review), holding correlation |
 | | Allocation | [Template allocation gaps](#allocation), A-share sector gaps, ETF exposure, [theme X-ray of held ETFs](#etf-theme-x-ray) |
 | | Review | "Market → tomorrow" tab: market overview at close, [review panorama](#review-panorama), trade plans; "My trades" tab: [daily / weekly / monthly / overall review](#review), period review, close summary, [entry review](#entry-review) |

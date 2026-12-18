@@ -31,7 +31,6 @@ _TABLES = [
     "position_actions",
     "custom_alerts",
     "alert_config",
-    "cashflow_monthly",
     "app_config",
     "trade_log",
 ]
@@ -95,7 +94,7 @@ def _backup_current_db() -> Path:
 
 @router.post("/import")
 async def import_all(file: UploadFile = File(...), mode: str = "replace"):
-    """从上传 JSON 还原. mode=replace 清空表后导入; mode=merge 仅 upsert (cashflow / app_config 类 PK 表)."""
+    """从上传 JSON 还原. mode=replace 清空表后导入; mode=merge 仅 upsert (app_config 类 PK 表)."""
     if mode not in ("replace", "merge"):
         raise HTTPException(400, "mode 必须是 replace 或 merge")
     raw = await file.read()
