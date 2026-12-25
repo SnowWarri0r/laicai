@@ -37,7 +37,8 @@ CHECKS = {
     "high_board": {"label": "追高位连板", "unit": "次买入", "params": [("boards", "买入前一交易日已连板 ≥", "板")],
                    "desc": "按本地涨停档案的连板数, 只看 A 股个股; 档案开始之前的买入不计。"},
     "risk_high": {"label": "买入暴跌风险高档的票", "unit": "次买入", "params": [("decile", "买入前一日暴跌风险 ≥ 第", "档")],
-                  "desc": "风险档来自分析插件, 没装插件时不可用。"},
+                  "desc": "风险分来自分析插件的价量模型, 按当天全市场排名分 10 档, 第 10 档是最高的 10%。档位是排名不是概率: "
+                          "明细里附上该档历史样本外 60 日内暴跌(跑输全市场 30 个点以上)的比例。没装插件时不可用。"},
     "position_cap": {"label": "单票仓位超上限", "unit": "次买入", "params": [("pct", "买入后该票持仓成本占总资产 >", "%")],
                      "desc": "总资产取买入前最近一次每日资产快照, 快照开始之前的买入不计。"},
     "big_loss_exit": {"label": "亏损超过止损幅度才卖", "unit": "次亏损卖出", "params": [("pct", "卖出价低于持仓成本 ≥", "%")],
@@ -235,7 +236,7 @@ def _check(ctype: str, p: dict, ds: list[dict], ctx: dict, inwin) -> tuple[list,
     elif ctype == "after_run":
         by_entry("ret20_before_pct", p["pct"], lambda v: f"买入前 20 日已涨 {v:+.1f}%")
     elif ctype == "risk_high":
-        by_entry("risk_decile", p["decile"], lambda v: f"暴跌风险第 {v} 档")
+        by_entry("risk_decile", p["decile"], lambda v: risk_text(v, ctx.get("risk_table")))
     elif ctype == "avg_down":
         for d in buys:
             if inwin(d["date"]) and d.get("vs_cost") is not None:
@@ -385,6 +386,28 @@ def _entries_task() -> "asyncio.Task":
     return _er_task
 
 
+def risk_table() -> dict | None:
+    """分析插件给的各风险档历史样本外暴跌比例: {"rates": {档: 比例}, "base": 全部平均}; 没装插件为 None。"""
+    from services import analyzers
+    for cat in analyzers.review_catalogs().values():
+        r = (cat or {}).get("risk") or {}
+        if r.get("deciles"):
+            return {"rates": {int(d["decile"]): d.get("crash_rate") for d in r["deciles"]}, "base": r.get("base_crash")}
+    return None
+
+
+def risk_text(v: int, tab: dict | None) -> str:
+    """风险档是全市场当天的排名; 连同这一档历史上真正暴跌的比例一起写, 免得把排名读成概率。"""
+    where = "全市场最高的 10%" if v >= 10 else f"全市场 {v * 10 - 10}%~{v * 10}% 分位"
+    s = f"风险分在{where}(第 {v} 档)"
+    rate = (tab or {}).get("rates", {}).get(int(v))
+    if rate is not None:
+        s += f", 历史上这一档 60 日内暴跌 {rate:.1%}"
+        if tab.get("base") is not None:
+            s += f"(全部平均 {tab['base']:.1%})"
+    return s
+
+
 async def _context(need: set) -> dict:
     from database import get_db
     ctx: dict = {"entries": {}, "entries_ready": True}
@@ -396,6 +419,11 @@ async def _context(need: set) -> dict:
             ctx["entries_ready"] = False
         except Exception as e:  # noqa: BLE001
             print(f"[discipline] 买点回看读取失败: {e}")
+    if "risk_high" in need:
+        try:
+            ctx["risk_table"] = risk_table()
+        except Exception as e:  # noqa: BLE001
+            print(f"[discipline] 风险档统计读取失败: {e}")
     db = await get_db()
     try:
         if "high_board" in need:

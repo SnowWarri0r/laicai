@@ -141,3 +141,10 @@ def test_report_for_one_code(tmp_path, monkeypatch):
     assert r["stock"] == {"applied": ["2026-07-02", "2026-07-06"], "violated": ["2026-07-02"]}
     assert [x["code"] for x in r["rows"]] == ["B"]
     assert "stock" not in asyncio.run(dc.report("all"))["rules"][0]
+
+
+def test_risk_text():
+    tab = {"rates": {9: 0.0211, 10: 0.0532}, "base": 0.0119}
+    assert dc.risk_text(10, tab) == "风险分在全市场最高的 10%(第 10 档), 历史上这一档 60 日内暴跌 5.3%(全部平均 1.2%)"
+    assert dc.risk_text(9, tab).startswith("风险分在全市场 80%~90% 分位(第 9 档)")
+    assert dc.risk_text(9, None) == "风险分在全市场 80%~90% 分位(第 9 档)"
