@@ -247,16 +247,25 @@ def _highlights(total: dict, price_groups: list, risk_groups: list, stock_rows: 
     return out
 
 
+async def _trades_sig() -> int:
+    """买入流水的指纹: 导入或改了成交就变, 缓存跟着作废。"""
+    return hash(tuple((d["code"], d["date"], d.get("shares")) for d in await _decisions()))
+
+
 async def build(force: bool = False) -> dict:
     ck = "all"
-    c = _cache.get(ck)
-    if c and not force and time.time() - c[1] < _TTL:
-        return c[0]
+    sig = await _trades_sig()
+    fresh = lambda c: c and not force and c[2] == sig and time.time() - c[1] < _TTL  # noqa: E731
+    if fresh(_cache.get(ck)):
+        return _cache[ck][0]
     async with _lock:
-        c = _cache.get(ck)
-        if c and not force and time.time() - c[1] < _TTL:
-            return c[0]
-        return await _build(ck)
+        if fresh(_cache.get(ck)):
+            return _cache[ck][0]
+        _cache.pop(ck, None)
+        out = await _build(ck)
+        if ck in _cache:
+            _cache[ck] = (*_cache[ck][:2], sig)
+        return out
 
 
 async def _build(ck: str) -> dict:

@@ -25,3 +25,25 @@ def test_split_adjusts_shares_and_cost():
     ev = [_t("2026-01-02", "B", 10, 100), _t("2026-01-05", "SPLIT", 0, 0, ratio=2), _t("2026-01-06", "B", 5, 100)]
     sh, avg = er.pre_day_states(ev)["2026-01-06"]
     assert sh == 200 and abs(avg - 5.0) < 1e-9
+
+
+def test_build_cache_follows_trades(monkeypatch):
+    import asyncio
+    from services import entry_review as er
+    decs = [{"code": "600000", "date": "2026-07-01", "shares": 100}]
+    calls = []
+
+    async def fake_decisions():
+        return list(decs)
+
+    async def fake_build(ck):
+        calls.append(len(decs))
+        er._cache[ck] = ({"n": len(decs)}, er.time.time())
+        return {"n": len(decs)}
+    monkeypatch.setattr(er, "_decisions", fake_decisions)
+    monkeypatch.setattr(er, "_build", fake_build)
+    monkeypatch.setattr(er, "_cache", {})
+    assert asyncio.run(er.build())["n"] == 1
+    assert asyncio.run(er.build())["n"] == 1 and calls == [1]
+    decs.append({"code": "600000", "date": "2026-07-02", "shares": 100})
+    assert asyncio.run(er.build())["n"] == 2 and calls == [1, 2]
