@@ -51,6 +51,7 @@ kpl = "licai_provider_kpl:Provider"
 | `CAP_LIMIT_UP_HISTORY` | `limit_up_history(day)` | 涨停档案历史回填（东财只有滚动约 3 周） |
 | `CAP_LIMIT_UP_THEMES` | `limit_up_themes(day)` | 涨停个股的题材标签（东财只给行业） |
 | `CAP_KEY_MONITORS` | `key_monitors()` | 交易所重点监控名单：`current` 监控中、`recent` 近期结束，每项 `{code, name, start, end, days_left, base_close}` |
+| `CAP_LIVE_FEED` | `live_feed()` | 当日盘中文字直播，新的在前，每项 `{id, time, text, plate, auto, stocks: [{code, name, pct}]}`；快讯与个股新闻会带上它 |
 
 只实现其中一两项完全可以——没声明的能力，对应的路由返回 `available: false`，对应的 agent 工具根本不会挂给模型。
 

@@ -670,6 +670,7 @@ All built-in data sources are public endpoints that need no account. Several kin
 | Quarterly institutional sector changes | Institutional dragon-tiger seats reflect short-term trading only |
 | Limit-up history beyond three weeks | Eastmoney's limit-up pool covers about three weeks |
 | Exchange key-monitoring list | Exchanges disclose it piecemeal in stock announcements, with no consolidated list |
+| Intraday text commentary (what is moving and which stocks; included in the Q&A news and per-stock news tools) | Public newsflashes focus on macro, policy and company announcements and rarely describe intraday moves line by line |
 
 This repository defines the protocol only (`services/providers/base.py`) and ships no implementation. A package implementing it must be explicitly selected in settings after installation:
 
@@ -769,6 +770,8 @@ licai/
 │   ├── watch_outcome       # what happened after watcher findings
 │   ├── limit_pools         # limit-up / failed / limit-down pools (THS first, Eastmoney fallback)
 │   ├── key_monitor         # exchange key-monitoring list
+│   ├── live_feed           # intraday text commentary (extension source)
+│   ├── popularity          # multi-source popularity and 30-minute rank changes
 │   ├── rule_library        # trading rule library (incl. my rules, external research)
 │   ├── panic_index         # panic-exit index
 │   ├── exright             # ex-rights restoration

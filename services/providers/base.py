@@ -30,10 +30,11 @@ CAP_INST_POSITION = "inst_position"          # 机构增仓/减仓榜(季报口�
 CAP_LIMIT_UP_HISTORY = "limit_up_history"    # 涨停档案历史回填(东财只有滚动 3 周)
 CAP_LIMIT_UP_THEMES = "limit_up_themes"      # 涨停个股的题材标签(东财只给行业)
 CAP_KEY_MONITORS = "key_monitors"            # 交易所重点监控名单(在监控中 + 近期结束)
+CAP_LIVE_FEED = "live_feed"                  # 当日盘中文字直播(盘面异动描述 + 关联个股)
 
 ALL_CAPABILITIES = frozenset({
     CAP_SENTIMENT, CAP_STOCK_LHB, CAP_PLATE_BIDDING, CAP_HOT_THEMES,
-    CAP_INST_POSITION, CAP_LIMIT_UP_HISTORY, CAP_LIMIT_UP_THEMES, CAP_KEY_MONITORS,
+    CAP_INST_POSITION, CAP_LIMIT_UP_HISTORY, CAP_LIMIT_UP_THEMES, CAP_KEY_MONITORS, CAP_LIVE_FEED,
 })
 
 
@@ -128,6 +129,11 @@ class MarketProvider:
         """{"current": [...], "recent": [...]}; 每项 {code, name, start, end, days_left, base_close}。
         current = 正在重点监控期内(end 当天仍在期内), recent = 近期已结束; base_close = 监控开始前一交易日收盘。"""
         self._nope(CAP_KEY_MONITORS)
+
+    async def live_feed(self) -> list[dict]:
+        """当日盘中文字直播, 新的在前。每项 {id, time: "YYYY-MM-DD HH:MM", text, plate, auto,
+        stocks: [{code, name, pct}]}; auto = 这条是对方按行情自动生成的; pct = 发布时的涨跌幅。"""
+        self._nope(CAP_LIVE_FEED)
 
 
 class NullProvider(MarketProvider):

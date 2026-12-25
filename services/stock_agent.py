@@ -1361,7 +1361,8 @@ async def _tool_get_news(code: str) -> dict:
     from services.news import _fetch_holding_news_sync   # 按市场选源, 持仓新闻聚合同一份逻辑
     items = await asyncio.to_thread(_fetch_holding_news_sync, _norm_code(code))
     if not items:
-        return {"news": [], "note": "暂无个股新闻"}
+        live = await _live_mentions(code)
+        return {"news": [], "note": "暂无个股新闻", **({"live_mentions": live} if live else {})}
     news = [{"title": it["title"], "summary": (it.get("content") or "")[:140],
              "time": it["time"], "source": it["source"]} for it in items[:10]]
     # 把"最新一条是什么时候"显式给出来: 模型光看列表分不清 10 条齐全代表消息面已覆盖,
@@ -1370,7 +1371,19 @@ async def _tool_get_news(code: str) -> dict:
     latest = max((n["time"] for n in news if n["time"]), default="")
     if latest:
         out["latest_time"] = latest
+    live = await _live_mentions(code)
+    if live:
+        out["live_mentions"] = live
     return out
+
+
+async def _live_mentions(code: str) -> list[dict]:
+    """当日盘中文字直播里提到这只票的条目(接了扩展数据源才有)。"""
+    try:
+        from services import live_feed
+        return [live_feed.brief(it, _norm_code(code)) for it in live_feed.mentions(await live_feed.fetch(), _norm_code(code))[:8]]
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def _em_secid(code: str) -> str:
@@ -3382,8 +3395,17 @@ async def _tool_market_news(limit: int = 40) -> dict:
         policy = [h for h in heads if is_pol(h["title"])]
         important = [{"title": it.get("title"), "time": it.get("time")}
                      for it in items if it.get("important")][:12]
-        return {"policy_news": policy[:18], "important_flash": important, "headlines": heads[:limit],
-                "note": "policy_news=政策/调控相关筛选; important_flash=金十重要快讯(全球宏观/地缘/央行); headlines=全部要闻(时间倒序)"}
+        out = {"policy_news": policy[:18], "important_flash": important, "headlines": heads[:limit],
+               "note": "policy_news=政策/调控相关筛选; important_flash=金十重要快讯(全球宏观/地缘/央行); headlines=全部要闻(时间倒序)"}
+        try:
+            from services import live_feed
+            live = [live_feed.brief(it) for it in (await live_feed.fetch())[:15]]
+        except Exception:  # noqa: BLE001
+            live = []
+        if live:
+            out["market_live"] = live
+            out["note"] += "; market_live=当日盘中文字直播(盘面异动描述+关联个股与当时涨跌幅, 新的在前; auto=对方按行情自动生成)"
+        return out
     except Exception as e:
         return {"error": str(e)}
 
@@ -3619,7 +3641,7 @@ _TOOLS = [
      "input_schema": {"type": "object", "properties": {"code": {"type": "string"}, "days": {"type": "integer", "description": "默认20"}}, "required": ["code"]}},
     {"name": "get_intraday", "description": "单日分时走势, 判断盘中冲高回落/炸板/尾盘拉升时用, 比日K细。覆盖 A 股/港股/美股。A 股(需启用 TDX 数据源): 开盘/最高及时间/最低及时间/现价 + 较最高回落% + 路径采样。港股/美股(腾讯分时): 交易日 + 时区(港股=香港时间; 美股=美东时间, 给最近一个已开盘的交易日) + 开盘/最高/最低(带时刻与相对昨收涨跌%)/现价 + VWAP 及现价相对 VWAP% + 日内振幅% + 较最高回落% + 高点先于低点 + 成交量(股) + 量能分段(各时段成交占全天比例, 尾盘段含收盘竞价) + 路径采样。引用时刻时同时写明所属交易日与时区。",
      "input_schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}},
-    {"name": "get_news", "description": "查个股最近新闻(标题+摘要+时间), 用来找涨跌的消息面原因。支持 A股/港股/美股(东财)。",
+    {"name": "get_news", "description": "查个股最近新闻(标题+摘要+时间), 用来找涨跌的消息面原因。支持 A股/港股/美股(东财)。接了扩展数据源时另有 live_mentions: 当日盘中文字直播里提到这只票的条目(它跟着哪条线异动、当时涨跌幅)。",
      "input_schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}},
     {"name": "get_announcements", "description": "查个股公告, 结构化且比新闻权威, 看公司层面有没有实质事件驱动。覆盖 A 股/港股/美股。A 股=交易所公告(分红/回购/增减持/业绩预告/重组/股权激励); 港股=港交所披露易公告(东财转载的简体标题, 带日期/类型/链接), 每日回购的「翌日披露报表」合并为一条计数, key=true 标出业绩/股息/回购/并购/配售/关连交易等事件型公告; 美股=SEC EDGAR 申报, 8-K 是重大事件且带 Item 编号(如 1.01 签署重大协议、3.02 未登记股份发行), 归因盘前异动时比新闻更权威。",
      "input_schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}},
