@@ -469,6 +469,16 @@ CREATE TABLE IF NOT EXISTS watch_outcome (
     updated_at TEXT
 );
 
+-- 多源人气榜盘中帧(见 services/popularity.py): 交易日每 5 分钟一帧综合名次, 算 30 分钟名次变化; 只留最近 10 天。
+CREATE TABLE IF NOT EXISTS popularity_snap (
+    day TEXT NOT NULL,
+    hm TEXT NOT NULL,                          -- HH:MM 北京时间
+    code TEXT NOT NULL,
+    rank INTEGER,
+    score REAL,
+    PRIMARY KEY (day, hm, code)
+);
+
 -- 盯盘员自检(见 services/watch_health.py): 每个检测器最近一次运行。
 CREATE TABLE IF NOT EXISTS watch_health (
     detector TEXT PRIMARY KEY,

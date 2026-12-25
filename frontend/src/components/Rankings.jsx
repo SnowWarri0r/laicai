@@ -16,12 +16,12 @@ const TABS = [
   { key: 'structure', label: '蓄势/强势' },
   { key: 'inst', label: '机构' },
   { key: 'earnings', label: '业绩' },
-  { key: 'hotrank', label: '资金热度' },
+  { key: 'hotrank', label: '人气榜' },
 ]
 // 全部 9 个页签都是同一形态: 概念条 / 满宽页签行 / 板块筛选 / 左列表 + 右 K 线。
-// 首版曾把资金热度与股池做成"整卡"页签(isCard: 满宽左栏、藏掉筛选行/查股/StockPanel),
+// 首版曾把人气榜与股池做成"整卡"页签(isCard: 满宽左栏、藏掉筛选行/查股/StockPanel),
 // 结果切页签时整个页面骨架在跳, 且 10 个页签挤在 420px 左栏被截断。现在股池是【市场】
-// 下的独立页, 资金热度是标准列表页签, 这里不再有第二种形态。
+// 下的独立页, 人气榜是标准列表页签, 这里不再有第二种形态。
 
 const BOARDS = ['全部', '主板', '创业板', '科创板', '北交所']
 
@@ -43,7 +43,8 @@ export default function Rankings() {
   const [instSide, setInstSide] = useState('net_buy')   // net_buy | net_sell
   const [earnings, setEarnings] = useState(null)
   const [earnSide, setEarnSide] = useState('预喜')       // 预喜 | 预警 | 持仓关联
-  const [hotRank, setHotRank] = useState(null)           // 东财资金人气榜(资金热度)
+  const [hotRank, setHotRank] = useState(null)           // 多源人气综合榜
+  const [hotSide, setHotSide] = useState('综合')        // 综合 | 30分钟飙升
   const [lhbDaily, setLhbDaily] = useState(null)         // 最新披露日龙虎榜全榜单
   const [watch, setWatch] = useState(null)               // 自选池(全量视图)
   const [watchSet, setWatchSet] = useState(new Set())    // 自选代码集(☆按钮状态)
@@ -506,12 +507,12 @@ export default function Rankings() {
           : (earnings && earnings[earnSide]) || []
         ).map(r => ({ ...r, pct: r['幅度%'] }))
       )
-    // 资金热度: 接口返回的 pct 键名与标准行渲染器已经一致, 另有两件事要在这里归一 ——
+    // 人气榜: 接口返回的 pct 键名与标准行渲染器已经一致, 另有两件事要在这里归一 ——
     // _idx 取榜上真实名次: 兜底是数组下标, 一加板块筛选前导序号就重编成 1..N, 而这是
     //   人气榜, 名次就是它的主键(筛到创业板显示 1-5, 实际这几只在全榜隔得很远)。
     // mine → source='持仓': 接口算好了"这只票在不在我的持仓里"(标出持仓是这个端点存在
     //   的理由), 归到观察池那一列用的同一个字段上, 两个页签共用同一个「持」标记。
-    : tab === 'hotrank' ? ((hotRank?.items) || []).map(r => ({ ...r, _idx: r.rank, source: r.mine ? '持仓' : undefined }))
+    : tab === 'hotrank' ? ((hotSide === '30分钟飙升' ? hotRank?.surge : hotRank?.items) || []).map(r => ({ ...r, _idx: r.rank, source: r.mine ? '持仓' : undefined }))
     : tab === 'structure' ? []
     : ((data && data[tab]) || [])
   // 结构页: 行业分组 → 组头行 + 个股行 摊平成一个列表(板块/阶段筛选后空组不显示)
@@ -536,7 +537,7 @@ export default function Rankings() {
     .slice(0, 10).flatMap(g => [g.name, ...(g.aliases || [])]))
   const hotOf = (r) => (r['概念'] || []).filter(c => hotNames.has(c)).slice(0, 3)
   // 副行第三段(板块 · 代码 · ???): 各页签取各自那条信息。取不到就连分隔点一起省掉 ——
-  // 资金热度那份数据里没有「行业」字段, 原来落到 '—' 兜底, 100 行整整齐齐印一列
+  // 人气榜那份数据里没有「行业」字段, 原来落到 '—' 兜底, 100 行整整齐齐印一列
   // 「主板 · 600127 · —」, 等于标了一个这份数据里不存在的字段(和已修掉的「量比—」同一类)。
   const metaTail = (r) => (tab === 'inst'
     ? `净买 ${r['机构净买亿']}亿 · 上榜${r['上榜次数']}次`
@@ -603,10 +604,9 @@ export default function Rankings() {
             </div>
           )}
         </div>
-        {/* 取数日期按页签取各自数据源的。资金热度接口不返回日期, 这里给空串而不是落到
-            兜底的 data?.as_of —— 那是 /api/market/rankings 的取数时间, 跟这张榜没关系,
-            印上去等于给用户一个来自别的数据集的假日期。 */}
-        <span className="text-[10px] text-text-muted whitespace-nowrap shrink-0">{(tab === 'structure' ? structure?.as_of : tab === 'lhb' ? lhbDaily?.date : tab === 'hotrank' ? '' : data?.as_of)?.slice(5, 11) || ''}</span>
+        {/* 取数时间按页签取各自数据源的, 别落到兜底的 data?.as_of —— 那是 /api/market/rankings
+            的取数时间, 跟别的榜没关系。 */}
+        <span className="text-[10px] text-text-muted whitespace-nowrap shrink-0">{(tab === 'structure' ? structure?.as_of : tab === 'lhb' ? lhbDaily?.date : tab === 'hotrank' ? hotRank?.as_of : data?.as_of)?.slice(5, tab === 'hotrank' ? 16 : 11) || ''}</span>
         <button onClick={load} title="刷新" className="text-[10.5px] px-1.5 py-0.5 rounded border border-border text-text-dim hover:text-text shrink-0">刷新</button>
       </div>
 
@@ -688,6 +688,18 @@ export default function Rankings() {
               {[['net_buy', '机构净买入'], ['net_sell', '机构净卖出']].map(([k, lb]) => (
                 <button key={k} onClick={() => setInstSide(k)}
                   className={`text-[11px] px-2 py-0.5 rounded ${instSide === k ? 'bg-accent/15 text-accent' : 'text-text-dim hover:text-text'}`}>
+                  {lb}
+                </button>
+              ))}
+              <span className="text-text-muted mx-0.5">·</span>
+            </>
+          )}
+          {tab === 'hotrank' && (
+            <>
+              {[['综合', '综合'], ['30分钟飙升', `30分钟飙升 ${hotRank?.surge?.length ?? ''}`]].map(([k, lb]) => (
+                <button key={k} onClick={() => setHotSide(k)}
+                  title={k === '综合' ? (hotRank?.sources || []).map(x => `${x.name} 权重${x.weight}${x.ok ? '' : '(未取到)'}`).join(' · ') : `对比 ${hotRank?.base_hm || '—'} 那一帧, 名次升 10 位以上或新进前 50; 交易日盘中每 5 分钟采样`}
+                  className={`text-[11px] px-2 py-0.5 rounded ${hotSide === k ? 'bg-accent/15 text-accent' : 'text-text-dim hover:text-text'}`}>
                   {lb}
                 </button>
               ))}
@@ -815,7 +827,7 @@ export default function Rankings() {
                       <span className="text-[8.5px] px-1 rounded bg-accent/15 text-accent shrink-0" title="该股今日在当前事件流内反复触发异动">今日{r.n_today}次</span>
                     )}
                     {/* 「持」= 这一行是我当前持仓。判据只看行上的 source, 不看页签:
-                        观察池的持仓组、资金热度榜上命中持仓的行走同一个标记, 两处长一样。 */}
+                        观察池的持仓组、人气榜上命中持仓的行走同一个标记, 两处长一样。 */}
                     {r.source === '持仓' && (
                       <span className="text-[8.5px] px-1 rounded bg-accent/20 text-accent shrink-0" title="当前持仓, 自动跟踪">持</span>
                     )}
@@ -833,6 +845,12 @@ export default function Rankings() {
                       <span className="ml-1 text-[9px] text-text-dim whitespace-nowrap"
                         title={`所属分组: ${(r['分组'] || []).join(' · ')}`}>
                         {(r['分组'] || []).filter(g => g !== wlGroup).join('·')}
+                      </span>
+                    )}
+                    {tab === 'hotrank' && r.ranks && (
+                      <span className="ml-1 text-[9px] text-text-dim whitespace-nowrap"
+                        title={`同花顺24小时 ${r.ranks.ths_day ?? '—'} · 同花顺1小时 ${r.ranks.ths_hour ?? '—'} · 东财 ${r.ranks.em ?? '—'}${r.concepts?.length ? ` · ${r.concepts.join('·')}` : ''}`}>
+                        同花顺{r.ranks.ths_day ?? '—'} · 1h {r.ranks.ths_hour ?? '—'} · 东财{r.ranks.em ?? '—'}
                       </span>
                     )}
                     {tab === 'earnings' && r['持仓关联'] && (
@@ -862,7 +880,7 @@ export default function Rankings() {
                     ? (r.pct != null
                         ? <span className={`block text-[12.5px] font-mono font-semibold ${pctColor(r.pct)}`}>{r.pct >= 0 ? '+' : ''}{r.pct}%</span>
                         : <span className="block text-[11.5px] font-mono text-text-dim">{r['时间']}</span>)
-                    : <span className={`block text-[12.5px] font-mono font-semibold ${pctColor(r.pct)}`}>{r.pct >= 0 ? '+' : ''}{r.pct}%</span>}
+                    : <span className={`block text-[12.5px] font-mono font-semibold ${pctColor(r.pct)}`}>{r.pct >= 0 ? '+' : ''}{tab === 'hotrank' && r.pct != null ? r.pct.toFixed(2) : r.pct}%</span>}
                   <span className="block text-[10px] text-text-muted font-mono">
                     {tab === 'structure'
                       ? (r.phase === '强势'
@@ -882,11 +900,10 @@ export default function Rankings() {
                       ? `${r['类型']}·${(r['披露日'] || '').slice(5)}披露`
                       : tab === 'by_amount'
                       ? `${r['成交额亿']}亿`
-                      // 资金热度接口只给 rank/price/pct, 没有量比/涨停占比。不给它一条自己的
-                      // 分支就会落到最后那个兜底上, 100 行整整齐齐印一列「量比—」——
-                      // 标了一个这份数据里根本不存在的字段。改印它确实有的现价。
+                      // 人气榜没有量比/涨停占比, 不给它自己的分支就会落到兜底, 印一列根本不存在的「量比—」。
+                      // 有 30 分钟对比时印名次变化, 否则印综合分。
                       : tab === 'hotrank'
-                      ? `现价 ${r.price ?? '—'}`
+                      ? (r.new30 ? '30分钟 新进' : r.chg30 ? `30分钟 ${r.chg30 > 0 ? '↑' : '↓'}${Math.abs(r.chg30)}` : `综合 ${r.score ?? '—'}`)
                       : r.is_new ? '新股·无涨停'
                       : (r['涨停占比%'] != null ? `占停${r['涨停占比%']}%` : `量比${r['量比'] ?? '—'}`)}
                   </span>

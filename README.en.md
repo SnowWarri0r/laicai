@@ -211,7 +211,7 @@ A list on the left and a K-line panel on the right; `↑` `↓` move between sto
 | Coiled / strong | Leaders with intact structure, grouped by industry |
 | Institutions | Institutional seat activity over the last 30 days |
 | Earnings | Latest earnings previews, marked against holdings |
-| Popularity | Market-wide attention ranking, holdings marked |
+| Popularity | Composite of the THS 24-hour and 1-hour lists and the Eastmoney popularity list, weighted by rank, with each source's rank shown and holdings marked; sampled every 5 minutes during trading hours, with a separate list of stocks that climbed 10+ places or entered the top 50 in the last 30 minutes |
 
 Click any bar for that day's intraday chart (with tick-level rendering) and dragon-tiger seats.
 

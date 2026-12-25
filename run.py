@@ -155,6 +155,8 @@ async def lifespan(app: FastAPI):
     task13 = asyncio.create_task(watcher_loop())
     from services.discipline import prewarm as _discipline_prewarm
     asyncio.create_task(_discipline_prewarm())
+    from services.popularity import popularity_loop
+    asyncio.create_task(popularity_loop())
     print(f"理财助手已启动: http://localhost:{config.port}")
     yield
     task1.cancel()

@@ -3345,13 +3345,17 @@ async def _tool_board_stocks(board: str, top: int = 12) -> dict:
 
 
 async def _tool_hot_rank() -> dict:
-    """资金人气榜(东财): 资金/散户关注度最高的个股, 标出哪些在用户持仓里。看资金主线/抱团方向。"""
+    """多源人气综合榜: 同花顺 24 小时 / 1 小时 + 东财人气加权, 附 30 分钟名次变化, 标出哪些在用户持仓里。"""
     try:
         from api.market_routes import hot_rank
         r = await hot_rank(top=20)
-        items = [{"name": x.get("name"), "code": x.get("code"), "rank": x.get("rank"),
-                  "mine": x.get("mine")} for x in (r.get("items") or [])]
-        return {"top": items, "mine": [x.get("name") for x in (r.get("mine") or [])]}
+        pick = lambda x: {"name": x.get("name"), "code": x.get("code"), "rank": x.get("rank"), "score": x.get("score"),  # noqa: E731
+                          "pct": x.get("pct"), "src_ranks": x.get("ranks"), "chg30": x.get("chg30"),
+                          "new30": x.get("new30"), "mine": x.get("mine")}
+        return {"as_of": r.get("as_of"), "sources": [f"{s['name']}{'' if s['ok'] else '(未取到)'}" for s in r.get("sources") or []],
+                "top": [pick(x) for x in (r.get("items") or [])],
+                "surge_30m": [pick(x) for x in (r.get("surge") or [])[:10]],
+                "mine": [x.get("name") for x in (r.get("mine") or [])]}
     except Exception as e:
         return {"error": str(e)}
 
@@ -3697,7 +3701,7 @@ _TOOLS = [
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "get_sector_momentum", "description": "板块趋势矩阵: 各行业近N日累计涨跌/连涨动能/净流入 + 量能趋势(近3日均量/前段均量, >1.2量能放大、<0.8萎缩)和量价 tag(放量上行=量价配合趋势健康/缩量上行=动能衰减/放量下跌=抛压重等)。判断板块是真上升趋势(涨+量价配合+资金顺)还是虚涨(涨但缩量/资金流出)。days 趋势窗口可传 5(短线)/10(中期)/20(中长期), 默认10; 问'短期/这几天'传5, '近一个月趋势'传20。",
      "input_schema": {"type": "object", "properties": {"days": {"type": "integer"}}}},
-    {"name": "get_hot_rank", "description": "资金人气榜(东财): 关注度最高的个股, 标出哪些在用户持仓。看资金主线/抱团方向。",
+    {"name": "get_hot_rank", "description": "多源人气综合榜: 同花顺 24 小时榜、1 小时榜与东财人气榜按名次加权的综合排名(score 0~100, src_ranks 为各源名次), 附 30 分钟名次变化(chg30 正数=名次上升, new30=30 分钟前不在榜)与飙升列表, 标出哪些在用户持仓。看市场关注度集中在哪里; 关注度是客观热度, 表述时只陈述排名与变化。",
      "input_schema": {"type": "object", "properties": {"days": {"type": "integer", "description": "趋势窗口交易日数, 5/10/20, 默认10"}}}},
     {"name": "get_hot_concepts", "description": "今日热门概念板块榜(概念粒度, 比行业更细, 如 CPO/HBM/先进封装/玻璃基板/固态电池等): 涨幅+主力净流入。回答'量化/资金这几天在冲哪个具体概念、概念怎么切'时用它。",
      "input_schema": {"type": "object", "properties": {"top": {"type": "integer", "description": "默认15"}}}},
@@ -4006,7 +4010,7 @@ _TOOL_CN = {
     "get_company_profile": "查公司主营", "get_red_flags": "查红线风险", "screen_quality": "跑去劣筛选", "get_capital_allocation": "查资本配置", "get_stock_concepts": "查所属概念", "get_fundamentals": "查基本面", "get_commodity": "查商品价",
     "get_peers": "同行对比", "get_shareholders": "查股东解禁",
     "get_holdings": "看持仓", "get_today_pnl": "看今日盈亏", "get_zsxq_digest": "读星球", "search_zsxq": "搜星球", "search_handbook": "查纪律手册", "search_rule_library": "查规则库", "search_rule_notes": "查规则库原文", "read_zsxq_file": "读星球附件", "get_thesis": "看买入逻辑", "get_asset_allocation": "看资产配置", "get_trades": "查成交记录", "get_market_sentiment": "看大盘情绪", "get_market_review": "复盘强势股", "get_inst_flow": "查机构动向", "get_earnings": "查业绩预告", "get_event_calendar": "看持仓事件日历", "get_discipline_report": "看纪律账单",
-    "get_sector_momentum": "看板块动量", "get_hot_rank": "看资金热度",
+    "get_sector_momentum": "看板块动量", "get_hot_rank": "看人气榜",
     "get_hot_concepts": "看热门概念", "get_board_stocks": "查板块龙头", "get_market_news": "看政策快讯", "web_search": "联网搜索",
     "get_chain_quote": "产业链量价", "read_url": "读网页全文", "get_global_indices": "看全球指数", "get_coiled_stocks": "扫横盘蓄势",
     "calc": "精确计算", "get_exposure": "看穿透敞口", "get_period_review": "看期间复盘", "get_etf_xray": "透视ETF成分", "get_plate_bidding": "看竞价异动",

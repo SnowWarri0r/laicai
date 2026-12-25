@@ -1324,102 +1324,25 @@ async def sentiment_ai(force: bool = False):
 
 
 # ============================================================
-# 资金热度榜 (东财人气榜代理; 买/卖/锁仓三分榜的买卖源 push2 被墙, 只用人气)
+# 资金热度榜: 多源人气综合榜(见 services/popularity.py)
 # ============================================================
-_hot_cache: dict = {}
-_HOT_TTL = 300
-
-
-def _fetch_hot_sync():
-    """东财人气榜。两步: ① emappdata 拿排名 secids ② push2 拿行情。
-    akshare 单发命中死分片 push2.eastmoney 时通时断 → 直接实现, push2 这步 host 轮换+重试。"""
-    import os
-    import requests as _rq
-    import time as _t
-    for k in list(os.environ):
-        if "proxy" in k.lower():
-            os.environ.pop(k, None)
-    # ① 排名列表 (emappdata)
-    rank_rows = None
-    for _ in range(4):
-        try:
-            r = _rq.post("https://emappdata.eastmoney.com/stockrank/getAllCurrentList",
-                         json={"appId": "appId01", "globalId": "786e4c21-70dc-435a-93bb-38",
-                               "marketType": "", "pageNo": 1, "pageSize": 100}, timeout=8)
-            d = r.json().get("data")
-            if d:
-                rank_rows = d
-                break
-        except Exception:
-            _t.sleep(0.3)
-    if not rank_rows:
-        return None
-    rank_by_sec = {}
-    secids = []
-    for it in rank_rows:
-        sc = str(it.get("sc") or "")           # SZ000001 / SH600378
-        if not sc:
-            continue
-        mark = ("0." if "SZ" in sc else "1.") + sc[2:]
-        secids.append(mark)
-        rank_by_sec[sc] = it.get("rk")
-    # ② 行情 (push2 系, host 轮换 + 重试)
-    hosts = ["push2delay.eastmoney.com", "push2.eastmoney.com",
-             "1.push2.eastmoney.com", "50.push2.eastmoney.com"]
-    params = {"ut": "f057cbcbce2a86e2866ab8877db1d059", "fltt": "2", "invt": "2",
-              "fields": "f14,f3,f12,f2,f13", "secids": ",".join(secids)}
-    diff = None
-    for i in range(10):
-        try:
-            r = _rq.get(f"https://{hosts[i % len(hosts)]}/api/qt/ulist.np/get",
-                        params=params, timeout=7)
-            diff = (r.json().get("data") or {}).get("diff")
-            if diff:
-                break
-        except Exception:
-            _t.sleep(0.3)
-    if not diff:
-        return None
-    rows = []
-    for q in diff:
-        raw = str(q.get("f12") or "")
-        mkt = "SZ" if str(q.get("f13")) == "0" else "SH"
-        sc = f"{mkt}{raw}"
-        try:
-            pct = float(q.get("f3"))
-        except Exception:
-            pct = None
-        rows.append({
-            "rank": rank_by_sec.get(sc) or rank_by_sec.get(f"SH{raw}") or rank_by_sec.get(f"SZ{raw}") or 0,
-            "code": raw, "name": str(q.get("f14") or ""), "price": q.get("f2"),
-            "pct": round(pct, 2) if pct is not None else None,
-        })
-    rows.sort(key=lambda x: x["rank"] or 999)
-    return rows
-
 
 @router.get("/hot-rank")
-async def hot_rank(top: int = 20):
-    """资金热度榜: 东财人气榜(资金/散户关注度)。标出你的持仓在不在榜、排第几。
-    纯客观人气数据, 不构成买卖建议。5min 缓存。"""
-    import asyncio
-    c = _hot_cache.get("h")
-    if c and _time.time() - c[1] < _HOT_TTL:
-        rows = c[0]
-    else:
-        rows = await asyncio.to_thread(_fetch_hot_sync)
-        if rows:
-            _hot_cache["h"] = (rows, _time.time())
+async def hot_rank(top: int = 20, force: bool = False):
+    """多源人气综合榜: 同花顺 24 小时 / 1 小时 + 东财人气按名次加权, 附 30 分钟名次变化与飙升列表,
+    标出你的持仓在不在榜、排第几。纯客观关注度数据, 不构成买卖建议。"""
+    from services import popularity
+    d = await popularity.board(force)
+    rows = d["rows"]
     if not rows:
-        return {"items": [], "mine": [], "count": 0}
-
+        return {"items": [], "mine": [], "surge": [], "count": 0, "sources": d["sources"], "as_of": d["as_of"]}
     from database import get_all_holdings
     # 只标当前在持(shares>0); 已清仓的票不算"我的持仓"
     held_codes = {h["stock_code"] for h in await get_all_holdings() if float(h.get("shares") or 0) > 0}
     for r in rows:
         r["mine"] = r["code"] in held_codes
-    mine = [r for r in rows if r["mine"]]
-    return {"items": rows[:top], "mine": mine, "count": len(rows)}
+    return {"items": rows[:top], "mine": [r for r in rows if r["mine"]], "surge": d["surge"],
+            "count": len(rows), "sources": d["sources"], "as_of": d["as_of"], "base_hm": d["base_hm"]}
 
 
 def _fetch_sentiment_detail_sync():
