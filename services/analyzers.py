@@ -16,7 +16,7 @@
   (插件想怎么解读都行, 但要翻译成这几个字段才会被渲染; 插件自有字段前端忽略):
     headline:  {label, value, tone, title}      头部小标签(tone: pos|neg|muted|accent; A股 pos=红 neg=绿)
     chips:     [headline 同结构, ...]            可选, 多个头部标签(有则替代 headline)
-    items:     [{title, desc, badge, badge_tone, stats: [[名称, 值, tone], ...]}]   当前命中的条目
+    items:     [{title, summary?(一句话结论, 收起时代替统计数字显示), desc, badge, badge_tone, stats: [[名称, 值, tone], ...]}]   当前命中的条目
     timeline:  [{date, labels: [str], tones: [str]}]                                近期出现过的日子
     state_text / pending_note / footnote: str                                       状态行 / 盘中提示 / 脚注
 

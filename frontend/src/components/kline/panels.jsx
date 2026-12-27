@@ -183,7 +183,7 @@ const LEVEL_CLS = { 高位: 'text-warn', 低位: 'text-info', 中位: 'text-text
 function Spark({ series, lines }) {
   if (!series || series.length < 2) return null
   const W = 72, H = 16, vs = series.map(p => p[1])
-  const lo = Math.min(...vs, lines.high), hi = Math.max(...vs, lines.low)
+  const lo = Math.min(...vs, lines.high, lines.low), hi = Math.max(...vs, lines.high, lines.low)
   const y = v => H - (v - lo) / ((hi - lo) || 1) * H
   const pts = vs.map((v, i) => `${(i / (vs.length - 1) * W).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
   return (
@@ -194,6 +194,8 @@ function Spark({ series, lines }) {
     </svg>
   )
 }
+
+const PLAIN_LEVEL = { 高位: '偏高', 低位: '偏低', 中位: '居中' }
 
 export function TopBottomPanel({ code }) {
   const [d, setD] = useState(null)
@@ -207,19 +209,24 @@ export function TopBottomPanel({ code }) {
     return () => { alive = false }
   }, [code])
   if (!d) return null
-  const Lv = ({ v }) => v ? <span className={LEVEL_CLS[v]}>{v}</span> : <span className="text-text-muted">--</span>
+  const Lv = ({ v }) => v ? <span className={LEVEL_CLS[v]}>{PLAIN_LEVEL[v]}</span> : <span className="text-text-muted">--</span>
+  // 原指标越高代表价格越低; 小图翻过来画, 线往上 = 价格往高处走
+  const flip = s => s?.map(([t, v]) => [t, 100 - v])
+  const lines = { low: 100 - d.lines.low, high: 100 - d.lines.high }
+  const NAME = { day: '近几个月', '60m': '近几周', '30m': '近几天' }
   return (
-    <div className="mt-2 border-t border-border-subtle pt-2 text-[11px] text-text-dim flex flex-wrap gap-x-3 gap-y-1 items-center" title={d.note}>
-      <span className="text-text-muted">顶底线</span>
+    <div className="mt-2 border-t border-border-subtle pt-2 text-[11px] text-text-dim flex flex-wrap gap-x-3 gap-y-1 items-center"
+      title={`股价在最近 75 根 K 线的高低点之间偏高还是偏低(平滑过)。近几个月 = 日线, 近几周 = 60 分钟线, 近几天 = 30 分钟线。${d.note}`}>
+      <span className="text-text-muted">股价位置</span>
       {['day', '60m', '30m'].map(k => d[k] && (
-        <span key={k} title={`截至 ${d[k].at}; 虚线为低位线 ${d.lines.low} / 高位线 ${d.lines.high}`}>
-          {d[k].label} <span className="font-mono text-text">{d[k].value}</span> <Lv v={d[k].level} />
-          <Spark series={d[k].series} lines={d.lines} />
+        <span key={k} title={`${d[k].label}, 顶底线数值 ${d[k].value}, 截至 ${d[k].at}。线往上 = 股价往高处走, 两条虚线外算偏高 / 偏低`}>
+          {NAME[k]} <Lv v={d[k].level} />
+          <Spark series={flip(d[k].series)} lines={lines} />
         </span>
       ))}
-      <span>60/30 合判 <Lv v={d.combined} /></span>
-      <span className="text-text-muted">大盘 60/30 <Lv v={d.market?.combined} />
-        {d.market?.day && <> · 日线 <Lv v={d.market.day.level} /></>}</span>
+      <span>短线合起来看 <Lv v={d.combined} /></span>
+      <span className="text-text-muted">大盘短线 <Lv v={d.market?.combined} />
+        {d.market?.day && <> · 近几个月 <Lv v={d.market.day.level} /></>}</span>
     </div>
   )
 }
@@ -231,6 +238,7 @@ const pct1 = v => v == null ? '--' : `${(v * 100).toFixed(1)}%`
 
 export function AbnormalMovePanel({ code }) {
   const [d, setD] = useState(null)
+  const [open, setOpen] = useState(false)
   useEffect(() => {
     if (!code) return
     let alive = true
@@ -247,23 +255,42 @@ export function AbnormalMovePanel({ code }) {
     <span title={title}>{label} <span className={`font-mono ${hot ? 'text-warn' : 'text-text'}`}>{val}</span>
       {limit && <span className="text-text-muted"> / {limit}</span>}</span>
   )
+  // 一句话结论: 明天涨到多少会碰线, 涨停够不够得着
+  const verdict = n.cap_pct <= 0
+    ? { warn: true, text: `已经到严重异动线了(触发价 ${n.cap} 元, 按指数明天不动算)。` }
+    : n.limit_up_crosses
+      ? { warn: true, text: `离严重异动线很近: 明天涨到 ${n.cap} 元(+${pct1(n.cap_pct)})就会触发, 涨停 ${n.limit_up} 元会碰到。` }
+      : { warn: false, text: `明天碰不到严重异动线: 要涨到 ${n.cap} 元(+${pct1(n.cap_pct)})才触发, 涨停也只到 ${n.limit_up} 元。` }
   return (
     <div className="mt-2 border-t border-border-subtle pt-2 text-[11px] text-text-dim space-y-1"
       title={`${d.board} · 基准 ${d.index_name} · 截至 ${d.as_of}。${d.note}`}>
-      <div className="flex flex-wrap gap-x-3 gap-y-1 items-baseline">
-        <span className="text-text-muted">异动偏离 <span className="text-[10px]">vs {d.index_name}</span></span>
-        <Item label="10日" val={pct1(s.d10)} limit="100%" hot={near(s.space10)} />
-        <Item label="30日" val={pct1(s.d30)} limit="200%" hot={near(s.space30)} />
-        <Item label="3日" val={pct1(o.d3)} limit={`±${Math.round(o.threshold * 100)}%`} hot={near(o.space)}
-          title="普通异常波动: 3 个交易日日偏离值累计, 触发后次日重新累计" />
-        <Item label="10日同向异动" val={`${o.recent_up}次`} limit={`${o.limit}次`} hot={o.recent_up >= o.limit - 1} />
-        <span title={`10日上沿 ${n.cap10} · 30日上沿 ${n.cap30}${n.cap_ordinary != null ? ` · 同向次数上沿 ${n.cap_ordinary}` : ''}`}>
-          次日上沿 <span className="font-mono text-text">{n.cap}</span>
-          <span className="text-text-muted"> ({n.cap_pct >= 0 ? '+' : ''}{pct1(n.cap_pct)}, {n.binding})</span>
-        </span>
-        <span>涨停 <span className="font-mono text-text">{n.limit_up}</span>
-          {n.limit_up_crosses ? <span className="text-warn"> 越线</span> : <span className="text-text-muted"> 未越线</span>}</span>
-      </div>
+      <button onClick={() => setOpen(v => !v)} className="w-full text-left flex items-baseline gap-2 cursor-pointer">
+        <span className="text-text-muted text-[9px] shrink-0">{open ? '▾' : '▸'}</span>
+        <span className="text-text-muted shrink-0">异动监管线</span>
+        <span className={verdict.warn ? 'text-warn' : 'text-text'}>{verdict.text}</span>
+      </button>
+      {open && (
+        <div className="pl-4 space-y-1">
+          <div className="text-text-muted text-[10.5px] leading-snug">
+            短期涨得比 {d.index_name} 多太多, 交易所会认定「严重异常波动」, 公司要核查并发公告, 有时会停牌。下面是现在的累计值 / 触发线。
+          </div>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 items-baseline">
+            <Item label="10 天比指数多涨" val={pct1(s.d10)} limit="100%" hot={near(s.space10)} />
+            <Item label="30 天比指数多涨" val={pct1(s.d30)} limit="200%" hot={near(s.space30)} />
+            <Item label="3 天累计(普通异动)" val={pct1(o.d3)} limit={`±${Math.round(o.threshold * 100)}%`} hot={near(o.space)}
+              title="普通异常波动: 3 个交易日每天比指数多涨的部分相加, 触发后次日重新累计" />
+            <Item label="10 天内向上的普通异动" val={`${o.recent_up} 次`} limit={`${o.limit} 次`} hot={o.recent_up >= o.limit - 1} />
+          </div>
+          {d.window_ahead?.length > 0 && (
+            <div className="flex flex-wrap gap-x-3 text-text-muted" title="假设股价和指数都不动, 只看 10 天这条线: 早期的涨幅滑出 10 天窗口后, 触发价会变">
+              <span>如果股价先不动, 触发价会变成</span>
+              {d.window_ahead.map(a => (
+                <span key={a.in_days}>第 {a.in_days} 天 <span className="font-mono text-text-dim">{a.cap10}</span></span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {km && (
         <div className="flex flex-wrap gap-x-3 items-baseline" title="交易所重点监控名单: 期内交易所会关注这只票的异常交易, 止日收盘后解除">
           {km.state === 'current'
@@ -273,14 +300,6 @@ export function AbnormalMovePanel({ code }) {
           {km.state === 'current' && km.days_left != null && <span>剩 <span className="font-mono text-text">{km.days_left}</span> 个交易日</span>}
           {km.change != null && <span>监控期以来 <span className="font-mono text-text">{km.change >= 0 ? '+' : ''}{pct1(km.change)}</span>
             <span className="text-text-muted"> (较开始前收盘 {km.base_close})</span></span>}
-        </div>
-      )}
-      {d.window_ahead?.length > 0 && (
-        <div className="flex flex-wrap gap-x-3 text-text-muted" title="价格与指数都不动时, 早期涨幅滑出 10 日窗口后的 10 日上沿">
-          <span>腾窗(价、指数不动)</span>
-          {d.window_ahead.map(a => (
-            <span key={a.in_days}>{a.in_days}日后 <span className="font-mono text-text-dim">{a.cap10}</span> <span className="text-[10px]">({a.space >= 0 ? '+' : ''}{pct1(a.space)})</span></span>
-          ))}
         </div>
       )}
     </div>

@@ -22,7 +22,7 @@ export function AnalyzerChips({ results }) {
     )))
 }
 
-// 图下方的说明条: 每个条目默认一行(标题 + 徽标 + 前 3 个数), 点开看说明与全部统计; 脚注收在「说明」里
+// 图下方的说明条: 每个条目默认一行(标题 + 徽标 + 一句话 summary; 没给 summary 就显示前 3 个数), 点开看说明与全部统计; 脚注收在「说明」里
 export function AnalyzerPanel({ results }) {
   const [openTl, setOpenTl] = useState(false)
   const [open, setOpen] = useState({})           // `${analyzer}-${i}` → 展开
@@ -34,7 +34,7 @@ export function AnalyzerPanel({ results }) {
     <div key={r.analyzer} className="mt-2 bg-surface-3 rounded-md px-3 py-2 text-[11px]">
       <div className="flex items-baseline gap-2 flex-wrap">
         <span className="text-text-bright font-semibold text-[11.5px]">{r.display_name}</span>
-        {r.state_text && <span className="text-text-dim font-mono text-[10.5px]">{r.state_text}</span>}
+        {r.state_text && <span className="text-text-dim text-[10.5px]">{r.state_text}</span>}
         {r.footnote && (
           <button onClick={() => setOpenNote(v => !v)} className="ml-auto text-text-muted hover:text-text text-[10px] cursor-pointer">
             {openNote ? '收起说明' : '说明'}
@@ -58,7 +58,8 @@ export function AnalyzerPanel({ results }) {
                   <span className="text-[10px] px-1 rounded shrink-0"
                     style={{ border: `1px solid ${toneColor(it.badge_tone)}`, color: toneColor(it.badge_tone) }}>{it.badge}</span>
                 )}
-                {!on && (
+                {it.summary && <span className="text-text min-w-0 leading-snug">{it.summary}</span>}
+                {!on && !it.summary && (
                   <span className="font-mono text-[10.5px] text-text-dim truncate min-w-0">
                     {stats.slice(0, 3).map(([sk, v, t], j) => (
                       <span key={sk} className={j ? 'ml-3' : ''}>{sk} <span style={{ color: toneColor(t) }}>{v}</span></span>
