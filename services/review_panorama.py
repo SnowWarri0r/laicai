@@ -196,7 +196,7 @@ def _analyzer_rows() -> list[tuple[str | None, dict]]:
         rows = [r for r in lst.get("rows") or [] if r.get("code")]
         name = f"{lst.get('display_name') or lst.get('analyzer') or '清单'}·{lst.get('title') or lst.get('id')}"
         for r in rows:
-            out.append((name if len(rows) <= _LIST_MAX else None, r))
+            out.append((name if len(rows) <= _LIST_MAX else None, {**r, "direct": bool(lst.get("to_select"))}))
     return out
 
 
@@ -240,7 +240,7 @@ async def _auto(day: str) -> dict:
     for title, r in rows:
         if title:
             add(str(r["code"]), r.get("name"), title, industry=r.get("industry") or "",
-                decile=r.get("decile"), leiqu=r.get("leiqu") or "")
+                decile=r.get("decile"), leiqu=r.get("leiqu") or "", direct=r.get("direct"))
     for title, r in rows:                       # 底表: 只给已在范围里的票补档位与雷区
         s = stocks.get(str(r["code"]))
         if s is not None and not title:
@@ -277,6 +277,8 @@ def _scan_bucket(s: dict, themes: list[str]) -> tuple[str, list[str]]:
         why.append(f"趋势清单第 {s['decile']} 档")
     if s.get("lb", 0) >= 3:
         why.append(f"{s['lb']} 连板, 高位")
+    if s.get("direct") and not risky and not main:
+        why.append("来源清单不按主线筛选, 直接进待选")
     return ("雷区标记" if risky else ("主线内" if main else "非主线")), why
 
 
@@ -314,8 +316,8 @@ def assemble(day: str, auto: dict, saved: dict, rules: list[dict], plans: list[d
     cols = [
         ("范围", lambda s: s["source"]),
         ("扫描", lambda s: s["scan"]),
-        # 只有主线内的票进「选择」列(待选); 非主线、雷区标记停在扫描列。已放进三条道的不论出处都进。
-        ("选择", lambda s: lane_title.get(s["lane"]) or ("待选" if s["scan"] == "主线内" else None)),
+        # 主线内的票进「选择」列(待选), 清单声明 to_select 的非主线票也进; 其余非主线、雷区标记停在扫描列。已放进三条道的不论出处都进。
+        ("选择", lambda s: lane_title.get(s["lane"]) or ("待选" if s["scan"] == "主线内" or (s["scan"] == "非主线" and s.get("direct")) else None)),
         ("计划", lambda s: ("已建计划" if s["planned"] else "未建计划") if s["lane"] else None),
     ]
     nodes, links = {}, Counter()
@@ -351,7 +353,7 @@ def assemble(day: str, auto: dict, saved: dict, rules: list[dict], plans: list[d
         elif k == "scan":
             c = Counter(s["scan"] for s in stocks)
             row.update(status="已生成", facts=[f"{n} {v} 只" for n, v in c.most_common()]
-                       + ["主线内的票进入「选择」列待选; 非主线与雷区标记停在这一列, 点节点仍可查看与手动放进三条道"])
+                       + ["主线内的票、声明直接入选的清单进入「选择」列待选; 其余非主线与雷区标记停在这一列, 点节点仍可查看与手动放进三条道"])
         elif k == "pick":
             c = Counter(lane_title[s["lane"]] for s in stocks if s["lane"])
             row.update(status=f"已选 {n_pick}" if n_pick else "未选",

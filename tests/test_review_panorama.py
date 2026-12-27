@@ -67,6 +67,22 @@ def test_only_mainline_reaches_selection():
     assert {n["name"] for n in d["nodes"] if n["col"] == "选择"} == {"待选"}
 
 
+def test_direct_list_reaches_selection_unless_risky():
+    a = _auto()
+    a["stocks"][1]["direct"] = a["stocks"][2]["direct"] = True
+    s = rp.assemble("2001-01-02", a, {}, [], [], [])["stocks"]
+    assert s["100002"]["path"] == ["首板", "雷区标记"]
+    assert s["100003"]["path"] == ["成交额前100", "非主线", "待选"]
+
+
+def test_analyzer_rows_carry_to_select(monkeypatch):
+    from services import analyzers
+    monkeypatch.setattr(analyzers, "daily_lists_all", lambda: [
+        {"id": "a", "title": "甲", "to_select": True, "rows": [{"code": "100001"}]},
+        {"id": "b", "title": "乙", "rows": [{"code": "100002"}]}])
+    assert [r["direct"] for _, r in rp._analyzer_rows()] == [True, False]
+
+
 def test_watchlist_rows_enter_scope(monkeypatch):
     """自选非空时能进范围(行的字段与 database.list_watchlist 一致)。"""
     import asyncio

@@ -384,7 +384,7 @@ Labels and caps are objective derivations under your own rules, not trading advi
 
 - Scope: first-board, consecutive-board and repeat-board pools, the top 100 by turnover, analyzer daily lists and your watchlist.
 - Scan: risk-flagged, in main theme, outside main theme.
-- Selection: stocks in the main theme go to "candidates"; once placed in the aggressive, dip-buy or swing lane they are grouped by lane. Risk-flagged and off-theme stocks stop at the scan column.
+- Selection: stocks in the main theme go to "candidates"; once placed in the aggressive, dip-buy or swing lane they are grouped by lane. An analyzer list can declare `to_select` so its off-theme stocks go to candidates too. Risk-flagged and all other off-theme stocks stop at the scan column.
 - With a stock selected, the left column shows its path, reasons and lane buttons.
 
 ![Review panorama with a stock selected](docs/screenshots/17-panorama-stock.png)

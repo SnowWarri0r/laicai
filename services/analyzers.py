@@ -32,6 +32,7 @@
         [{id, title, date, note, columns: [{key, label, fmt}], rows: [{code(6 位), ...列对应字段, _tone?}]}]
         fmt: text | int | num2 | pct1 | pct2 | share(0~1 显示成百分比) | decile(整数档位, 按行的 _tone 上色)。
         路由按 code 补 名称 / 行业 / 市值; exclude_st=True 时路由按名称剔除 ST; 标题后的只数由前端按行数显示。
+        to_select=True: 这张清单不依赖主线, 复盘全景里非主线的票也直接进「待选」(雷区标记与 ST 除外)。
         前端点一行打开这只票的 K 线。清单由插件自己离线生成, 路由只读。
 
 没装任何 analyzer = 列表为空, 路由返回空数组, 前端不渲染任何东西。
