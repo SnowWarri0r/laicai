@@ -232,7 +232,7 @@ async def _auto(day: str) -> dict:
         if r.get("amt_rank"):
             add(r["stock_code"], r["name"], "成交额前100", **kw)
     for w in await list_watchlist():
-        add(w["stock_code"], w.get("stock_name"), "自选")
+        add(w["code"], w.get("name"), "自选")
     try:
         rows = await asyncio.to_thread(_analyzer_rows)
     except Exception:

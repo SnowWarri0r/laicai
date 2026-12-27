@@ -65,3 +65,25 @@ def test_only_mainline_reaches_selection():
     assert s["100001"]["path"] == ["连板", "主线内", "待选"]
     assert s["100003"]["path"] == ["成交额前100", "非主线"]
     assert {n["name"] for n in d["nodes"] if n["col"] == "选择"} == {"待选"}
+
+
+def test_watchlist_rows_enter_scope(monkeypatch):
+    """自选非空时能进范围(行的字段与 database.list_watchlist 一致)。"""
+    import asyncio
+    import database
+
+    async def empty_list(*_a):
+        return []
+
+    async def empty_dict(*_a):
+        return {}
+
+    async def watch():
+        return [{"code": "600000", "name": "示例甲", "groups": []}]
+    monkeypatch.setattr(database, "get_stock_tags", empty_list)
+    monkeypatch.setattr(database, "list_watchlist", watch)
+    monkeypatch.setattr(rp, "_index_closes", empty_list)
+    monkeypatch.setattr(rp, "_sentiment", empty_dict)
+    monkeypatch.setattr(rp, "_analyzer_rows", lambda: [])
+    s = asyncio.run(rp._auto("2001-01-02"))["stocks"]
+    assert [(x["code"], x["name"], x["sources"]) for x in s] == [("600000", "示例甲", ["自选"])]
