@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Viz } from './Gauges'
 
 // 分析插件(licai.analyzers)的通用渲染 —— 只认 services/analyzers.py 约定的展示结构:
 // headline / items / timeline / state_text / pending_note / footnote。没装插件时 results 为空, 什么也不画。
@@ -7,6 +8,7 @@ const TONE = {
   pos: 'var(--color-bear-bright)',     // A 股口径: 正 = 红
   neg: 'var(--color-bull-bright)',     // 负 = 绿
   accent: 'var(--color-accent)',
+  warn: 'var(--color-warn)',
   muted: 'var(--color-text-muted)',
 }
 const toneColor = (t) => TONE[t] || 'var(--color-text)'
@@ -32,9 +34,10 @@ export function AnalyzerPanel({ results }) {
   const toggle = (k) => setOpen(o => ({ ...o, [k]: !o[k] }))
   return list.map(r => (
     <div key={r.analyzer} className="mt-2 bg-surface-3 rounded-md px-3 py-2 text-[11px]">
-      <div className="flex items-baseline gap-2 flex-wrap">
+      <div className="flex items-center gap-x-4 gap-y-1 flex-wrap">
         <span className="text-text-bright font-semibold text-[11.5px]">{r.display_name}</span>
-        {r.state_text && <span className="text-text-dim text-[10.5px]">{r.state_text}</span>}
+        {r.state_viz?.length > 0 && <span className="flex gap-x-4 gap-y-1 flex-wrap items-center" title={r.state_text}><Viz list={r.state_viz} /></span>}
+        {!r.state_viz?.length && r.state_text && <span className="text-text-dim text-[10.5px]">{r.state_text}</span>}
         {r.footnote && (
           <button onClick={() => setOpenNote(v => !v)} className="ml-auto text-text-muted hover:text-text text-[10px] cursor-pointer">
             {openNote ? '收起说明' : '说明'}
@@ -49,17 +52,19 @@ export function AnalyzerPanel({ results }) {
           const k = `${r.analyzer}-${i}`
           const on = !!open[k]
           const stats = it.stats || []
+          const viz = it.viz?.length > 0
           return (
             <div key={i} className="mt-1">
-              <button onClick={() => toggle(k)} className="w-full text-left flex items-baseline gap-2 cursor-pointer min-w-0" title={on ? '' : it.desc}>
+              <button onClick={() => toggle(k)} className="w-full text-left flex items-center gap-2 cursor-pointer min-w-0" title={on ? '' : (it.summary || it.desc)}>
                 <span className="text-text-muted text-[9px] shrink-0">{on ? '▾' : '▸'}</span>
-                <span className="text-text-bright shrink-0">{it.title}</span>
+                <span className={`text-text-bright shrink-0 ${viz ? 'w-[88px]' : ''}`}>{it.title}</span>
                 {it.badge && (
-                  <span className="text-[10px] px-1 rounded shrink-0"
+                  <span className={`text-[10px] px-1 rounded shrink-0 text-center ${viz ? 'w-[76px]' : ''}`}
                     style={{ border: `1px solid ${toneColor(it.badge_tone)}`, color: toneColor(it.badge_tone) }}>{it.badge}</span>
                 )}
-                {it.summary && <span className="text-text min-w-0 leading-snug">{it.summary}</span>}
-                {!on && !it.summary && (
+                {viz && <span className="flex gap-x-5 gap-y-1 flex-wrap items-center min-w-0"><Viz list={it.viz} /></span>}
+                {!viz && it.summary && <span className="text-text min-w-0 leading-snug">{it.summary}</span>}
+                {!on && !viz && !it.summary && (
                   <span className="font-mono text-[10.5px] text-text-dim truncate min-w-0">
                     {stats.slice(0, 3).map(([sk, v, t], j) => (
                       <span key={sk} className={j ? 'ml-3' : ''}>{sk} <span style={{ color: toneColor(t) }}>{v}</span></span>
@@ -69,6 +74,7 @@ export function AnalyzerPanel({ results }) {
               </button>
               {on && (
                 <div className="pl-4">
+                  {viz && it.summary && <div className="text-text mt-0.5 leading-snug">{it.summary}</div>}
                   {it.desc && <div className="text-text-muted text-[10.5px] mt-0.5 leading-snug">{it.desc}</div>}
                   <div className="flex gap-x-3 gap-y-0.5 flex-wrap font-mono text-[10.5px] mt-0.5">
                     {stats.map(([sk, v, t]) => (

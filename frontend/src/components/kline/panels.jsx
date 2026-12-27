@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchJSON } from '../../hooks/useApi'
+import { Meter, Track } from '../Gauges'
 import { DOWN, UP, colorPct, fmtHand } from './shared'
 
 // ---------------------------------------------------------------------------
@@ -180,21 +181,6 @@ export function LhbPanel({ code }) {
 // ---------------------------------------------------------------------------
 const LEVEL_CLS = { 高位: 'text-warn', 低位: 'text-info', 中位: 'text-text-dim' }
 
-function Spark({ series, lines }) {
-  if (!series || series.length < 2) return null
-  const W = 72, H = 16, vs = series.map(p => p[1])
-  const lo = Math.min(...vs, lines.high, lines.low), hi = Math.max(...vs, lines.high, lines.low)
-  const y = v => H - (v - lo) / ((hi - lo) || 1) * H
-  const pts = vs.map((v, i) => `${(i / (vs.length - 1) * W).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
-  return (
-    <svg width={W} height={H} className="inline-block align-middle ml-1">
-      <line x1="0" x2={W} y1={y(lines.low)} y2={y(lines.low)} stroke="currentColor" className="text-info" strokeDasharray="2 2" strokeWidth="0.6" />
-      <line x1="0" x2={W} y1={y(lines.high)} y2={y(lines.high)} stroke="currentColor" className="text-warn" strokeDasharray="2 2" strokeWidth="0.6" />
-      <polyline points={pts} fill="none" stroke="currentColor" className="text-text-dim" strokeWidth="1" />
-    </svg>
-  )
-}
-
 const PLAIN_LEVEL = { 高位: '偏高', 低位: '偏低', 中位: '居中' }
 
 export function TopBottomPanel({ code }) {
@@ -210,23 +196,19 @@ export function TopBottomPanel({ code }) {
   }, [code])
   if (!d) return null
   const Lv = ({ v }) => v ? <span className={LEVEL_CLS[v]}>{PLAIN_LEVEL[v]}</span> : <span className="text-text-muted">--</span>
-  // 原指标越高代表价格越低; 小图翻过来画, 线往上 = 价格往高处走
-  const flip = s => s?.map(([t, v]) => [t, 100 - v])
-  const lines = { low: 100 - d.lines.low, high: 100 - d.lines.high }
+  // 原指标越高代表价格越低, 画图时翻过来: 点越靠右 = 股价越高
   const NAME = { day: '近几个月', '60m': '近几周', '30m': '近几天' }
   return (
     <div className="mt-2 border-t border-border-subtle pt-2 text-[11px] text-text-dim flex flex-wrap gap-x-3 gap-y-1 items-center"
       title={`股价在最近 75 根 K 线的高低点之间偏高还是偏低(平滑过)。近几个月 = 日线, 近几周 = 60 分钟线, 近几天 = 30 分钟线。${d.note}`}>
       <span className="text-text-muted">股价位置</span>
       {['day', '60m', '30m'].map(k => d[k] && (
-        <span key={k} title={`${d[k].label}, 顶底线数值 ${d[k].value}, 截至 ${d[k].at}。线往上 = 股价往高处走, 两条虚线外算偏高 / 偏低`}>
-          {NAME[k]} <Lv v={d[k].level} />
-          <Spark series={flip(d[k].series)} lines={lines} />
+        <span key={k} className="inline-flex items-center gap-1.5" title={`${PLAIN_LEVEL[d[k].level]}。${d[k].label}顶底线数值 ${d[k].value}, 截至 ${d[k].at}`}>
+          {NAME[k]} <Track pos={1 - d[k].value / 100} zones={[1 - d.lines.low / 100, 1 - d.lines.high / 100]} left="低" right="高" w={80} />
         </span>
       ))}
-      <span>短线合起来看 <Lv v={d.combined} /></span>
-      <span className="text-text-muted">大盘短线 <Lv v={d.market?.combined} />
-        {d.market?.day && <> · 近几个月 <Lv v={d.market.day.level} /></>}</span>
+      <span>短线 <Lv v={d.combined} /></span>
+      <span className="text-text-muted">大盘短线 <Lv v={d.market?.combined} /></span>
     </div>
   )
 }
@@ -234,6 +216,13 @@ export function TopBottomPanel({ code }) {
 // ---------------------------------------------------------------------------
 // 异常波动偏离值: 相对基准综指的 3/10/30 日偏离、同向异动次数、次日上沿与腾窗(客观测算)
 // ---------------------------------------------------------------------------
+// 比指数多涨的部分占触发线的多少
+const Bar = ({ label, v, max, hot }) => (
+  <span className="inline-flex items-center gap-1.5" title={`${label}内比指数多涨 ${pct1(v)}, 到 ${max * 100}% 触发`}>
+    {label} <Meter value={Math.max(0, v)} max={max} tone={hot ? 'warn' : 'muted'} />
+    <span className="font-mono text-text">{pct1(v)}</span>
+  </span>
+)
 const pct1 = v => v == null ? '--' : `${(v * 100).toFixed(1)}%`
 
 export function AbnormalMovePanel({ code }) {
@@ -257,20 +246,28 @@ export function AbnormalMovePanel({ code }) {
   )
   // 一句话结论: 明天涨到多少会碰线, 涨停够不够得着
   const verdict = n.cap_pct <= 0
-    ? { warn: true, text: `已经到严重异动线了(触发价 ${n.cap} 元, 按指数明天不动算)。` }
+    ? { warn: true, word: '已到线', text: `已经到严重异动线了(触发价 ${n.cap} 元, 按指数明天不动算)。` }
     : n.limit_up_crosses
-      ? { warn: true, text: `离严重异动线很近: 明天涨到 ${n.cap} 元(+${pct1(n.cap_pct)})就会触发, 涨停 ${n.limit_up} 元会碰到。` }
-      : { warn: false, text: `明天碰不到严重异动线: 要涨到 ${n.cap} 元(+${pct1(n.cap_pct)})才触发, 涨停也只到 ${n.limit_up} 元。` }
+      ? { warn: true, word: '很近', text: `离严重异动线很近: 明天涨到 ${n.cap} 元(+${pct1(n.cap_pct)})就会触发, 涨停 ${n.limit_up} 元会碰到。` }
+      : { warn: false, word: '碰不到', text: `明天碰不到严重异动线: 要涨到 ${n.cap} 元(+${pct1(n.cap_pct)})才触发, 涨停也只到 ${n.limit_up} 元。` }
   return (
     <div className="mt-2 border-t border-border-subtle pt-2 text-[11px] text-text-dim space-y-1"
       title={`${d.board} · 基准 ${d.index_name} · 截至 ${d.as_of}。${d.note}`}>
-      <button onClick={() => setOpen(v => !v)} className="w-full text-left flex items-baseline gap-2 cursor-pointer">
+      <button onClick={() => setOpen(v => !v)} className="w-full text-left flex items-center gap-2 cursor-pointer">
         <span className="text-text-muted text-[9px] shrink-0">{open ? '▾' : '▸'}</span>
         <span className="text-text-muted shrink-0">异动监管线</span>
-        <span className={verdict.warn ? 'text-warn' : 'text-text'}>{verdict.text}</span>
+        <span className={`shrink-0 ${verdict.warn ? 'text-warn' : 'text-text'}`}>{verdict.word}</span>
+        <span className="inline-flex gap-x-4 gap-y-1 flex-wrap items-center">
+          <Bar label="10 天" v={s.d10} max={1} hot={near(s.space10)} />
+          <Bar label="30 天" v={s.d30} max={2} hot={near(s.space30)} />
+          <span className="inline-flex items-center gap-1.5" title={`亮的一段 = 明天涨停价 ${n.limit_up}, 整条 = 触发价 ${n.cap}`}>明天触发价
+            <Meter value={n.limit_up} max={Math.max(n.cap, n.limit_up)} tone={verdict.warn ? 'warn' : 'muted'} />
+            <span className="font-mono text-text">{n.cap}</span></span>
+        </span>
       </button>
       {open && (
         <div className="pl-4 space-y-1">
+          <div className="text-text leading-snug">{verdict.text}</div>
           <div className="text-text-muted text-[10.5px] leading-snug">
             短期涨得比 {d.index_name} 多太多, 交易所会认定「严重异常波动」, 公司要核查并发公告, 有时会停牌。下面是现在的累计值 / 触发线。
           </div>

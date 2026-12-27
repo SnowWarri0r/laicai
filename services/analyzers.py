@@ -14,9 +14,12 @@
   live_last = 末根是盘中未收盘的 bar(成交量只走了一部分, 插件应自行决定是否参与计算)。
   返回 dict 至少含 available: bool; 其余字段路由原样透传。前端只认下面这套**通用展示结构**
   (插件想怎么解读都行, 但要翻译成这几个字段才会被渲染; 插件自有字段前端忽略):
-    headline:  {label, value, tone, title}      头部小标签(tone: pos|neg|muted|accent; A股 pos=红 neg=绿)
+    headline:  {label, value, tone, title}      头部小标签(tone: pos|neg|muted|accent|warn; A股 pos=红 neg=绿)
     chips:     [headline 同结构, ...]            可选, 多个头部标签(有则替代 headline)
     items:     [{title, summary?(一句话结论, 收起时代替统计数字显示), desc, badge, badge_tone, stats: [[名称, 值, tone], ...]}]   当前命中的条目
+    items[].viz / state_viz: [{type, name?, text?, ...参数}]   可选, 用图代替文字(收起时有 viz 就不显示 summary, 悬停可看):
+        scale {n, at, left, right, tone} | range {label, lo, hi, lo2, hi2, span} | diverge {value, span, left, right}
+        track {pos(0~1), left, right, tone, zones} | meter {value, max, mark, tone}
     timeline:  [{date, labels: [str], tones: [str]}]                                近期出现过的日子
     state_text / pending_note / footnote: str                                       状态行 / 盘中提示 / 脚注
 
