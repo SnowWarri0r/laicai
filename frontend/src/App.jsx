@@ -20,6 +20,7 @@ import TransactionHistory from './components/TransactionHistory'
 import SentimentThermometer from './components/SentimentThermometer'
 // 我的·配置建议
 import EtfXray from './components/EtfXray'
+import RuleBoard from './components/RuleBoard'
 import MarketPools from './components/MarketPools'
 // 我的·绩效基准
 import BenchmarkCompare from './components/BenchmarkCompare'
@@ -47,6 +48,7 @@ const normalizeView = (v) => (VIEWS.includes(v) ? v : 'portfolio')
 
 const MARKET_TABS = [
   { key: 'mood', label: '情绪·涨停' },
+  { key: 'rules', label: '规则监控' },
   { key: 'rank', label: '榜单' },
 ]
 const RETIRED_MARKET = ['open', 'sector', 'rankings', 'pools', 'capital', 'macro', 'news']
@@ -260,6 +262,7 @@ export default function App() {
         className={(tab) => (tab === 'rank' ? `${PAD} h-full flex flex-col` : `${PAD} space-y-3 md:space-y-4`)}
         render={(tab) => (tab === 'rank'
           ? <div className="flex-1 min-h-0 flex flex-col mt-3"><Rankings /></div>
+          : tab === 'rules' ? <RuleBoard />
           : <><SentimentThermometer /><MarketPools /></>)} />
     ),
 

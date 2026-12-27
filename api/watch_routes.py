@@ -65,6 +65,13 @@ async def outcomes():
     return await stats()
 
 
+@router.get("/rules")
+async def rules(refresh: int = 0):
+    """规则监控看板(services/rule_watch.py), 缓存 1 分钟; refresh=1 立即重算。"""
+    from services.rule_watch import board
+    return await board(bool(refresh))
+
+
 @router.get("/health")
 async def health():
     """盯盘员自检: {checked_at, problems: [{who, text}], detectors: [{detector, label, window, last_at, outcome, note, alert, problem, ...}]}"""

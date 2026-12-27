@@ -49,15 +49,15 @@ export function Range({ label, lo, hi, lo2, hi2, span, w = 120 }) {
   )
 }
 
-// 从中线往左(负)或往右(正)伸的条
-export function Diverge({ value, span, left, right, w = 120 }) {
+// 从中线往左(负)或往右(正)伸的条; 默认按涨跌着色, 两端不是涨跌时传 tone
+export function Diverge({ value, span, left, right, tone, w = 120 }) {
   const p = clamp(Math.abs(value) / span) * 50
   return (
     <Row>
       <End>{left}</End>
       <span className="relative inline-block h-3" style={{ width: w }}>
         <span className="absolute inset-x-0 top-[5px] h-[2px]" style={{ background: BG }} />
-        <span className="absolute top-[2px] h-2 rounded-sm" style={{ left: `${value < 0 ? 50 - p : 50}%`, width: `${p}%`, background: color(value < 0 ? 'neg' : 'pos') }} />
+        <span className="absolute top-[2px] h-2 rounded-sm" style={{ left: `${value < 0 ? 50 - p : 50}%`, width: `${p}%`, background: color(tone || (value < 0 ? 'neg' : 'pos')) }} />
         <span className="absolute top-0 h-3 w-px left-1/2" style={{ background: 'var(--color-text-bright)' }} />
       </span>
       <End>{right}</End>

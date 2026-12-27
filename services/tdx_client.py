@@ -247,6 +247,29 @@ async def raw_daily_close(code: str) -> dict:
     return out
 
 
+async def all_codes() -> list[str]:
+    """全部 A 股代码(TDX /api/codes)。"""
+    data = await asyncio.to_thread(_get_sync, "/api/codes", {})
+    return [str(x.get("code")) for x in (data or {}).get("codes") or [] if x.get("code")]
+
+
+async def minute1_all(code: str) -> list[dict]:
+    """近几个月的 1 分钟线(TDX /api/kline-all) [{date, amount}]。没有返回 []。"""
+    data = await asyncio.to_thread(_get_sync, "/api/kline-all", {"code": _mkcode(code), "type": "minute1"})
+    rows = (data or {}).get("list") if isinstance(data, dict) else None
+    return [{"date": str(k.get("Time") or "")[:19].replace("T", " "), "amount": _f(k.get("Amount")) or 0.0} for k in rows or []]
+
+
+async def raw_daily(code: str, n: int = 60) -> list[dict]:
+    """最近 n 根不复权日线(TDX /api/kline-all, 不经过前复权那条上游, 适合逐只扫描)。没有返回 []。"""
+    if not _BASE_URL:
+        return []
+    data = await asyncio.to_thread(_get_sync, "/api/kline-all", {"code": _mkcode(code), "type": "day"})
+    rows = (data or {}).get("list") if isinstance(data, dict) else None
+    return [{"date": str(k.get("Time") or "")[:10], "open": _f(k.get("Open")), "high": _f(k.get("High")), "low": _f(k.get("Low")),
+             "close": _f(k.get("Close")), "volume": k.get("Volume")} for k in (rows or [])[-n:] if _f(k.get("Open")) and _f(k.get("Close"))]
+
+
 async def trade(code: str, limit: int = 60) -> dict | None:
     """当日逐笔成交(TDX /api/trade)。返回 {ticks:[{time, price, 手, dir}]}(最近在前) 或 None。
     dir: 买/卖/中性 (Status 0/1/2)。"""

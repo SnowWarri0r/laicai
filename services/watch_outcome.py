@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime
 
 SKIP_DETECTORS = {"fresh_buy", "scheduled", "fund_drop", "fund_est_miss", "books_drift"}
-MARKET_DETECTORS = {"market_ebb", "etf_burst"}
+MARKET_DETECTORS = {"market_ebb", "etf_burst", "style"}
 MKT = "MKT"
 SUB_LABELS = {"tail_pull": "尾盘拉升", "sealed_close": "收盘封板", "fund_drop": "基金跌幅", "fund_est_miss": "基金估值偏差"}
 BENCH = ("sh000002", "sz399106")

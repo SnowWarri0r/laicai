@@ -180,7 +180,8 @@ def risk_flags_all(codes: list[str]) -> dict:
 
 def watch_events_all() -> dict:
     """第一个实现了 watch_events 的插件给出的收盘事件阈值与历史文案(盯盘员用); 没有返回 {}。
-    约定: {tail_pull: {min_tail30, lines: [str]}, sealed_close: {normal: [str], yizi: [str]}}。"""
+    约定: {tail_pull: {min_tail30, lines: [str]}, sealed_close: {normal: [str], yizi: [str]},
+    rule_watch: {规则 id: {no 编号, short 一句历史统计, lines: [str] 明细, weak 没有预示作用时为 true(淡化显示)}}}。"""
     for name, a in get_analyzers().items():
         fn = getattr(a, "watch_events", None)
         if not fn:

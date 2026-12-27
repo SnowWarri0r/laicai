@@ -77,10 +77,32 @@ async def run_tracked(det: str, fn, now: datetime | None = None):
             "last_ok_at = COALESCE(excluded.last_ok_at, watch_health.last_ok_at)",
             (det, at, outcome, n_new, msg, "; ".join(n["alert"]), int(expected), int(outcome == "error"),
              at if outcome == "ok" else None))
+        await db.execute(
+            "INSERT INTO watch_run_day (date, detector, ok, bad, first_at, last_at) VALUES (?,?,?,?,?,?) "
+            "ON CONFLICT(date, detector) DO UPDATE SET ok = ok + excluded.ok, bad = bad + excluded.bad, last_at = excluded.last_at",
+            (at[:10], det, int(outcome == "ok"), int(outcome != "ok"), at, at))
         await db.commit()
     finally:
         await db.close()
     return res
+
+
+def coverage_of(rows: list[dict], days: list[str], lo: int, hi: int) -> list[dict]:
+    """某检测器最近几个交易日盯了时段的多大一部分: [{date, share 0~1}]。按首末次运行时刻占时段的比例算;
+    开始记账之前的日子不返回(没记过不等于没跑)。rows = watch_run_day 里这个检测器的行, days 升序。"""
+    by = {r["date"]: r for r in rows}
+    begin = min(by) if by else None
+    out = []
+    for d in days:
+        if begin is None or d < begin:
+            continue
+        r = by.get(d)
+        if not r or not r["ok"]:
+            out.append({"date": d, "share": 0.0})
+            continue
+        a, b = (int(x[11:13]) * 60 + int(x[14:16]) for x in (r["first_at"], r["last_at"]))
+        out.append({"date": d, "share": round(max(0.0, min(1.0, (min(b, hi) - max(a, lo)) / max(hi - lo, 1))), 2)})
+    return out
 
 
 def _hm(m: int) -> str:

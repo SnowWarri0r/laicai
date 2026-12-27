@@ -18,7 +18,7 @@ import re
 from database import get_db
 from services import agent_tasks
 
-DIGGABLE = ("risk_hits", "fund_est_miss", "fund_drop", "unlock_soon", "tail_pull", "sealed_close", "notice", "etf_burst", "market_ebb")
+DIGGABLE = ("risk_hits", "fund_est_miss", "fund_drop", "unlock_soon", "tail_pull", "sealed_close", "notice", "etf_burst", "market_ebb", "spike", "after_hours")
 DAILY_CAP = 4
 NOTICE_CAP = 8           # 公告单独计数: 公告是「读出实质内容才出声」, 上限挤占会让其余提醒查不了
 QUIET = ("notice",)      # 这些检测器的发现只在读出补充后才显示(watcher.list_findings)
@@ -26,6 +26,8 @@ CAP_SKIP = "超出每日上限"
 _WAIT_S = 15 * 60
 
 _HINTS = {
+    "spike": "查急拉那几分钟发生了什么: 该股当天的公告与新闻、盘中文字直播里有没有提到它、逐笔里是少数大单还是连续小单推上去的; 找不到对应消息就如实说明。",
+    "after_hours": "查这笔盘后成交的背景: 近期公告(减持、大宗、回购、指数调整)、当天龙虎榜与大宗交易; 找不到就如实说明。",
     "market_ebb": "查这段时间盘面变了什么: 跌停、大跌或回封、翻红集中在哪些行业和题材(get_market_sentiment 的涨停质量与扩展源跳水榜)、涉及的昨日高标的分时、同一时段的新闻和政策消息(get_market_news; 接了扩展数据源时其中 market_live 是盘中文字直播, 写明了哪条线在什么时间异动), 说明这次变化是集中在某条主线还是全面扩散; 找不到对应事件就如实说明。",
     "etf_burst": "查放量时段前后的市场变化: 指数分时与涨跌、同一时段的新闻和政策消息(get_market_news, 含盘中文字直播 market_live)、权重板块与成交额最大的个股, 说明放量对应的是急跌、急拉还是某条消息; 找不到对应事件就如实说明。",
     "risk_hits": "逐项说明各排雷标记为什么命中: 查近 20 日走势与量能(get_trend)、近 10 天龙虎榜席位、近期公告"

@@ -1143,20 +1143,23 @@ async def check_key_monitors() -> list[dict]:
 
 # ---------------- 宽基 ETF 盘中爆量 ----------------
 def etf_burst_finding(ep: dict, date: str) -> dict:
-    """etf_burst.episodes 的一段 → 发现(市场层面, 不挂个股)。"""
+    """etf_burst.scan 的一段(可能几个指数同时放量) → 发现(市场层面, 不挂个股)。"""
     from services import etf_burst as eb
     span = ep["start"] if ep["start"] == ep["end"] else f"{ep['start']}~{ep['end']}"
-    top = sorted(ep["by"].items(), key=lambda x: -x[1])[:3]
-    who = "、".join(f"{eb.ETFS.get(c, c)} {a / 1e8:.1f} 亿" for c, a in top)
-    peak = "" if ep["bars"] == 1 else f", 最大的是截至 {ep['time']} 的 5 分钟"
-    summary = (f"{span} 宽基 ETF 成交额放大{peak}: {ep['amount'] / 1e8:.1f} 亿, "
-               f"是前 {eb.BASE_DAYS} 个交易日同时段均值的 {ep['ratio']:.1f} 倍")
+    parts = sorted(ep["parts"], key=lambda p: -p["ratio"] / p["line"])
+
+    def one(p: dict) -> str:
+        d = "" if p["chg"] is None else f", 这段指数 ETF {eb.direction(p['chg'])}({p['chg'] * 100:+.2f}%)"
+        return f"{p['index']} {p['ratio']:.1f} 倍({p['amount'] / 1e8:.1f} 亿{d})"
+    who = "、".join(p["index"] for p in parts)
+    lead = max(parts[0]["by"].items(), key=lambda x: x[1])[0]
     return {"key": f"etf_burst::{date}::{ep['start']}", "detector": "etf_burst", "code": "", "name": "宽基 ETF",
-            "level": "info", "title": f"宽基 ETF 盘中爆量 {span}", "summary": summary,
-            "body": f"{summary}。主要来自 {who}。统计口径为沪深 300 / 中证 500 / 中证 1000 几只大 ETF 的合计, "
-                    f"{eb.RATIO:g} 倍以上的时段 2024 年起平均每月约 1 天; 历史上这类放量之后的涨跌方向没有规律。",
-            "evidence": {"start": ep["start"], "end": ep["end"], "peak": ep["time"], "ratio": round(ep["ratio"], 2),
-                         "amount": ep["amount"], "base": ep["base"], "by": ep["by"], "bars": ep["bars"]}}
+            "level": "info", "title": f"{who} ETF 盘中爆量 {span}",
+            "summary": f"{span} 5 分钟成交额是平时同一时段的: " + "; ".join(one(p) for p in parts),
+            "body": f"成交最大的是{eb.ETFS.get(lead, lead)}。平时 = 前 {eb.BASE_DAYS} 个交易日同一时段的均值。"
+                    "每个指数单独看、门槛各自标定, 2026 年每个指数平均每月约 2~3 天达到; 放量之后往哪边走没有稳定规律。",
+            "evidence": {"start": ep["start"], "end": ep["end"],
+                         "parts": [{k: p[k] for k in ("index", "time", "ratio", "line", "amount", "base", "chg", "by")} for p in parts]}}
 
 
 async def check_etf_burst() -> list[dict]:
@@ -1171,8 +1174,167 @@ async def check_etf_burst() -> list[dict]:
     if not r["has_today"]:
         raise Skip("5 分钟线里还没有今天的数据")
     eps = r["episodes"]
-    note(f"{len(eb.ETFS)} 只宽基 ETF, 今天爆量 {len(eps)} 段" + (f"(最大 {max(e['ratio'] for e in eps):.1f} 倍)" if eps else ""))
+    top = max(r["groups"], key=lambda g: g["ratio"] / g["line"], default=None)
+    note(f"{len(r['groups'])} 个指数, 今天爆量 {len(eps)} 段" + (f"(离门槛最近: {top['index']} {top['ratio']:.1f}/{top['line']:g} 倍)" if top else ""))
     return await record([etf_burst_finding(e, date) for e in eps], date) if eps else []
+
+
+# ---------------- 规则监控(看板见 services/rule_watch.py) ----------------
+def _rule_lines(id_: str) -> list[str]:
+    from services import analyzers
+    return list((((analyzers.watch_events_all() or {}).get("rule_watch") or {}).get(id_) or {}).get("lines") or [])
+
+
+async def _rule_targets() -> tuple[dict, dict]:
+    held = await _held_a_shares()
+    watched = await _watched_a_shares(held)
+    if not held and not watched:
+        raise Skip("没有 A 股持仓, 观察池也没有 A 股", expected=True)
+    return held, watched
+
+
+def spike_finding(code: str, name: str, s: dict, date: str) -> dict:
+    from services.rule_watch import hm
+    back = f"随后 5 分钟回吐了涨幅的 {s['back'] * 100:.0f}%" if s["back"] > 0.05 else "随后 5 分钟没有回吐"
+    return {"key": f"spike::{code}::{date}", "detector": "spike", "code": code, "name": name, "level": "warn",
+            "title": f"{name} 单独急拉, 同行业没跟",
+            "summary": f"{hm(s['start'])}~{hm(s['end'])} 涨 {s['up'] * 100:.1f}%, 同行业 {s['n_peer']} 只同期平均 {s['peer'] * 100:+.1f}%; {back}",
+            "body": "\n".join(["5 分钟内涨 ≥4.5%、没有封板、同行业其他票同期平均不到 0.5% 时记录, 每只每天记第一次。"] + _rule_lines("spike")),
+            "evidence": {k: s[k] for k in ("start", "end", "up", "back", "peer", "n_peer", "price")}}
+
+
+async def check_spikes() -> list[dict]:
+    import services.tdx_client as tdx
+    from services import rule_watch as rw
+    if not tdx.is_enabled():
+        raise Skip("TDX 数据源没启用, 拿不到分时", expected=True)
+    held, watched = await _rule_targets()
+    date, got = today(), 0
+    out = []
+    for group, wrap in ((held, list), (watched, as_watchlist)):
+        for code, name in group.items():
+            m = await tdx.minute(code)
+            if not m or str(m.get("date") or "").replace("-", "") != date.replace("-", ""):
+                continue
+            got += 1
+            iso = await rw.isolated_spikes(code, name, m, (await tdx.quote(code) or {}).get("prev_close"))
+            if iso:
+                out += wrap([spike_finding(code, name, iso[0], date)])
+    note(f"看了 {got}/{len(held) + len(watched)} 只")
+    return await record(out, date) if out else []
+
+
+HOT_LIGHTS = ("heat", "bias", "runup", "redline")
+
+
+def hot_finding(code: str, name: str, now: list[dict], before: list[dict], date: str) -> dict | None:
+    """now / before: 今天与上一交易日的灯。今天有新达到的才出一条, 把已达到的几项合在一起。"""
+    was = {x["id"] for x in before if x["level"] == "on"}
+    on = [x for x in now if x["id"] in HOT_LIGHTS and x["level"] == "on"]
+    fresh = [x for x in on if x["id"] not in was]
+    if not fresh:
+        return None
+    return {"key": f"rule_hot::{code}::{date}", "detector": "rule_hot", "code": code, "name": name, "level": "info",
+            "title": f"{name} 短期涨幅过大: {'、'.join(x['label'] for x in fresh)}",
+            "summary": "; ".join(f"{x['label']} {x['text']}" for x in on),
+            "body": "\n".join(["今天收盘新达到的规则, 完整的灯见「盘面 → 规则监控」。"] + [t for x in fresh for t in _rule_lines(x["id"])]),
+            "evidence": {"on": [x["id"] for x in on], "fresh": [x["id"] for x in fresh]}}
+
+
+async def check_rule_hot() -> list[dict]:
+    from services import abnormal_move
+    from services import rule_watch as rw
+    held, watched = await _rule_targets()
+    date, out, got = today(), [], 0
+    for group, wrap in ((held, list), (watched, as_watchlist)):
+        for code, name in group.items():
+            bars = await rw.daily_bars(code)
+            if not bars or bars[-1]["date"] != date:
+                continue
+            got += 1
+            ab = rw.redline_light(await abnormal_move.get(code, date))
+            before = rw.daily_lights(bars[:-1])
+            f = hot_finding(code, name, rw.daily_lights(bars) + ([ab] if ab and ab["level"] == "on" else []), before, date)
+            if f:
+                out += wrap([f])
+    if not got:
+        raise Skip("今天的日线还没出来")
+    note(f"看了 {got}/{len(held) + len(watched)} 只")
+    return await record(out, date) if out else []
+
+
+def style_finding(s: dict, date: str) -> dict:
+    other = s["b"] if s["lead"] == s["a"] else s["a"]
+    return {"key": f"style::{s['id']}::{date}", "detector": "style", "code": "", "name": s["label"], "level": "info",
+            "title": f"{s['label']}换边: {s['lead']}开始强于{other}",
+            "summary": f"最近 10 个交易日{s['lead']}比{other}多涨 {abs(s['diff']) * 100:.1f} 个百分点",
+            "body": "\n".join(["10 日涨幅差换了方向, 且差距超过 1 个百分点。"] + _rule_lines("style")), "evidence": {k: s[k] for k in ("id", "lead", "diff", "since")}}
+
+
+async def check_style() -> list[dict]:
+    import services.tdx_client as tdx
+    from services import rule_watch as rw
+    if not tdx.is_enabled():
+        raise Skip("TDX 数据源没启用, 拿不到指数日线", expected=True)
+    date = today()
+    st = await rw.styles()
+    if not st or any(s["as_of"] != date for s in st):
+        raise Skip("今天的指数日线还没出来")
+    note("; ".join(f"{s['label']}: {s['lead']}占优第 {s['days']} 天({abs(s['diff']) * 100:.1f} 个百分点)" for s in st))
+    out = [style_finding(s, date) for s in st if s["flipped"]]
+    return await record(out, date) if out else []
+
+
+async def check_rule_scan() -> list[dict]:
+    """全市场收盘扫描, 每天一次, 只存档给看板用, 不出提醒。"""
+    import services.tdx_client as tdx
+    from services import etf_burst as eb
+    from services import rule_watch as rw
+    if not tdx.is_enabled():
+        raise Skip("TDX 数据源没启用", expected=True)
+    date = today()
+    last = await rw.last_scan()
+    if not last or last["date"] != date:
+        r = await rw.market_scan(date)
+        if r["got"] < r["universe"] * 0.5:
+            raise Skip(f"今天的日线没出全({r['got']}/{r['universe']} 只)")
+        last = {**r, "tail": await eb.closing(date)}
+        await rw.save_scan(last)
+    note(f"扫了 {last['got']} 只: 离严重异动线不到 15% 的 {len(last['redline'])} 只, 卡在线下的 {len(last['stuck'])} 只")
+    return []
+
+
+def after_hours_finding(r: dict, date: str) -> dict:
+    return {"key": f"after_hours::{r['code']}::{date}", "detector": "after_hours", "code": r["code"], "name": r["name"], "level": "info",
+            "title": f"{r['name']} 盘后大单 {r['amount'] / 1e4:.0f} 万",
+            "summary": f"15:05~15:30 按收盘价成交 {r['amount'] / 1e4:.0f} 万, 占全天 {r['ratio'] * 100:.1f}%",
+            "body": "\n".join(["盘后固定价格成交不影响价格, 也分不出是买方还是卖方主动。"] + _rule_lines("after_hours")),
+            "evidence": {k: r.get(k) for k in ("amount", "ratio", "pct", "price")}}
+
+
+_ah_day: dict = {"date": "", "n": 0, "hits": 0}
+
+
+async def check_after_hours() -> list[dict]:
+    import services.tdx_client as tdx
+    from services import after_hours as ah
+    if not tdx.is_enabled():
+        raise Skip("TDX 数据源没启用, 拿不到全市场代码", expected=True)
+    date = today()
+    if _ah_day["date"] == date:
+        note(f"今天已扫过 {_ah_day['n']} 只, 达到提醒线 {_ah_day['hits']} 只")
+        return []
+    r = await ah.scan(date)
+    if r["got"] < r["total"] * 0.7:
+        raise Skip(f"行情没取全({r['got']}/{r['total']} 只)")
+    _ah_day.update(date=date, n=r["got"], hits=len(r["hits"]))
+    note(f"扫了 {r['got']} 只, 达到提醒线 {len(r['hits'])} 只")
+    held = await _held_a_shares()
+    watched = await _watched_a_shares(held)
+    out = []
+    for group, wrap in ((held, list), (watched, as_watchlist)):
+        out += wrap([after_hours_finding(x, date) for c in group if (x := r["rows"].get(c)) and x["ratio"] >= ah.RATIO])
+    return await record(out, date) if out else []
 
 
 _EBB_TEXT = {
@@ -1300,7 +1462,7 @@ async def check_note_checks() -> list[dict]:
 
 async def intraday_loop():
     """盘中检测要及时, 不跟 watcher_loop 的 10 分钟节奏, 交易日每分钟一次: 冲高后跌破均价线 10:00~15:00,
-    宽基 ETF 盘中爆量 9:40~14:57, 情绪退潮帧差 9:35~14:55(每 5 分钟拍一帧)。新记下的照样交给深挖判定。"""
+    宽基 ETF 盘中爆量 9:40~14:57, 孤立急拉 9:45~15:00, 情绪退潮帧差 9:35~14:55(每 5 分钟拍一帧)。新记下的照样交给深挖判定。"""
     from services.market_data import _is_a_share_trading_day
     from services import watch_health
     while True:
@@ -1333,9 +1495,14 @@ SCHEDULE = (
     ("vwap_break", "冲高后跌破均价线", 600, 900, False, check_vwap_breaks),
     ("etf_burst", "宽基 ETF 盘中爆量", 580, 897, False, check_etf_burst),
     ("market_ebb", "盘面情绪帧差", 575, 895, False, check_market_ebb),
+    ("spike", "孤立急拉", 585, 900, False, check_spikes),
+    ("rule_hot", "短期涨幅过大", 910, 1200, False, check_rule_hot),
+    ("style", "大小盘 / 红利成长换边", 910, 1200, False, check_style),
+    ("after_hours", "盘后固定价格大单", 931, 1200, False, check_after_hours),
+    ("rule_scan", "全市场异动扫描", 945, 1200, False, check_rule_scan),
     ("outcomes", "提醒事后走势记账", 910, 925, False, check_outcomes),
 )
-FAST = ("vwap_break", "etf_burst", "market_ebb")              # 由 intraday_loop 每分钟跑, watcher_loop 跳过
+FAST = ("vwap_break", "etf_burst", "market_ebb", "spike")              # 由 intraday_loop 每分钟跑, watcher_loop 跳过
 
 
 async def rerun(det: str) -> dict:

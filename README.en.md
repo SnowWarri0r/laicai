@@ -86,7 +86,7 @@ The sidebar is split by one question: does it concern my own money or not. The Q
 | | Performance | Benchmark comparison, [sector radar](#sentiment-and-limit-ups), [equity curve](#review), holding correlation |
 | | Allocation | [Template allocation gaps](#allocation), A-share sector gaps, ETF exposure, [theme X-ray of held ETFs](#etf-theme-x-ray) |
 | | Review | "Market → tomorrow" tab: market overview at close, [review panorama](#review-panorama), trade plans; "My trades" tab: [daily / weekly / monthly / overall review](#review), period review, close summary, [entry review](#entry-review) |
-| Market | Market | "Sentiment & limit-ups" tab: [sentiment gauge, sentiment cycle, limit-up pools and consecutive-limit ladder](#sentiment-and-limit-ups); "Rankings" tab: [nine-tab market rankings](#market-rankings), concept rotation board, K-line overlay |
+| Market | Market | "Sentiment & limit-ups" tab: [sentiment gauge, sentiment cycle, limit-up pools and consecutive-limit ladder](#sentiment-and-limit-ups); "Rule monitor" tab: [market levels and per-stock rule lights](#watcher); "Rankings" tab: [nine-tab market rankings](#market-rankings), concept rotation board, K-line overlay |
 | Bottom | Ask the market | [Market Q&A agent](#market-qa-agent) |
 | | AI memory | Three tabs: profile, stock notes and answer rules; counts of items awaiting confirmation or review show as a sidebar badge |
 | | Settings | Feishu push, local proxy, exchange credentials, LLM config, Knowledge Planet, extension data source |
@@ -489,13 +489,19 @@ Background detectors watch your holdings, your watchlist and the whole market. F
 | | **Late rally / limit close**: last-30-minute gain above a threshold, or closing at limit-up | After close |
 | | **Red flags**: red-flag count ≥ 2 and higher than the previous day (needs plugin `risk_flags`) | After close |
 | | **Exchange key monitoring**: on the exchange's key-monitoring list, with another note near expiry (needs an [extension data source](#extension-data-sources-provider)) | Trading days |
+| | **Isolated spike**: up ≥ 4.5% in 5 minutes without sealing the limit while same-industry stocks average under 0.5% | Every minute 9:45–15:00 |
+| | **Overextended**: newly reaches one of four lines (recent surges, distance from MA10, 20-day gain, distance to the severe-move line) | After close |
+| | **After-hours block**: fixed-price trading at 15:05–15:30 is ≥ 3% of the day's turnover | After 15:31 |
 | | **Lock-up expiry**: expiry within 5 trading days covering ≥ 5% of free float | Trading days |
 | | **Announcements**: pre-filtered by keyword, judged by a model, then read in full by a sub-agent; shown only when substantive | Every 30 minutes |
 | | **Conclusion check**: a falsification / confirmation condition on a stock-notes conclusion is met | Every 10 minutes on trading days |
 | Funds | **Estimate miss**: published NAV deviates from the regression estimate by more than 3× the fund's historical error | Daily 9:00–23:00 |
 | | **Drawdown**: daily or 5-day decline in the fund's worst 1% / 2% over two years | Daily 9:00–23:00 |
-| Whole market | **Broad ETF volume burst**: 5-minute turnover of large CSI 300 / CSI 500 / CSI 1000 ETFs reaches 8× the same slot's average | Every minute 9:40–14:57 |
+| Whole market | **Broad ETF volume burst**: SSE 50, CSI 300, CSI A500, CSI 500, CSI 1000 and STAR 50 ETFs are watched separately; 5-minute turnover reaches that index's own multiple of the same slot's average, with the direction of the index over that stretch | Every minute 9:40–14:57 |
 | | **Market sentiment**: clear 15-minute changes in the limit-up/limit-down picture in both directions, ebb (more limit-downs, higher failed-limit rate, yesterday's streak leaders falling hard) and recovery (fewer limit-downs, lower failed-limit rate, streak leaders resealing or recovering from deep losses); also first crossings of limit-down count, failed-limit rate and yesterday's limit-ups' average return, floor-to-ceiling moves, and the leading sector (most limit-ups) changing ≥ 3 times within about an hour | Every 5 minutes 9:35–14:55 |
+| | **Style switch**: 10-day relative strength of large vs small caps, or dividend vs growth, changes sides by more than 1 point | After close |
+
+"Market → Rule monitor" draws these rules as an always-on board: broad ETF bursts (including the last 5 trading days), closing-auction share and premium; style strength; levels of limit-downs, failed-limit rate, futures basis and sector turnover share; rule lights for holdings and the 20 most popular stocks; and, after the close, market-wide lists of stocks within 15% of the severe-move line, fast risers that rarely seal the limit, and after-hours blocks. Trading days not fully watched are listed. It states the current condition only; a plugin can attach its own historical statistics to each rule through `rule_watch` in `watch_events`.
 
 - **Follow-up digging**: new findings pass program rules, then a lightweight model decides whether to investigate; if so, a background sub-agent looks for the cause and attaches it to the finding, or stays silent if nothing is found. "查原因" (find cause) can also be triggered manually.
 - **Self-check**: every detector run is recorded (completed / skipped with reason / failed), and missed runs, repeated failures and data anomalies are flagged at the top of the panel, where the check can be re-run on the spot (the broker cash check reads again). Collapsed findings can still be expanded or restored the same day.
@@ -504,7 +510,7 @@ Background detectors watch your holdings, your watchlist and the whole market. F
 <details>
 <summary><b>Thresholds and setup</b></summary>
 
-- The two whole-market detectors are calibrated on history so that each item fires about one to two days a month: the ETF burst on tick data since 2018 (frequency since 2024), market sentiment on per-slot counts rebuilt from market-wide 5-minute bars since mid-2024 (ST, Beijing exchange and new listings excluded). Both state the change only.
+- ETF bursts and market sentiment are calibrated on history (each sentiment item fires about one to two days a month): the ETF burst per index on two years of 5-minute bars since late 2024 (multiples of 3–10, about two to three days a month per index), market sentiment on per-slot counts rebuilt from market-wide 5-minute bars since mid-2024 (ST, Beijing exchange and new listings excluded). Both state the change only.
 - Market-sentiment thresholds: within 15 minutes, limit-downs up ≥ 15 / down ≥ 10, failed-limit rate up ≥ 20 / down ≥ 15 points, and among yesterday's 2+ day streaks ≥ 3 more falling over 7% / ≥ 3 more resealing after breaking / ≥ 2 more back above yesterday's close after falling over 7%; from 9:45, ≥ 50 limit-downs, a failed-limit rate ≥ 55% and yesterday's limit-ups averaging ≤ -1.5% are each recorded once a day.
 - "What happened after" uses TDX 1-minute and daily bars, with the market as the average of the SSE A-share and SZSE composite indices; findings outside trading hours start from the close. Same-day findings of one type on one stock count once in the summary.
 - Same-day new buys merge into one finding; limit closes distinguish one-price limits; each conclusion condition is recorded once; watchlist findings rank after holdings.
@@ -703,7 +709,7 @@ A plugin declares `name`, `display_name`, `min_bars` and optionally `context_sym
 
 - `review_points` / `review_catalog`: historical verdicts and comparison statistics for [entry review](#entry-review).
 - `risk_flags`: data for the watcher's red-flag detector.
-- `watch_events`: thresholds and historical statistics for the watcher's close events and VWAP break.
+- `watch_events`: thresholds and historical statistics for the watcher's close events and VWAP break, and per-rule statistics for the rule monitor.
 - Daily lists: one of the sources of the Scope column in the [review panorama](#review-panorama).
 
 The full contract is in the module docstring of `services/analyzers.py`. A failing plugin affects only itself; with no plugins installed, the related UI does not appear.
@@ -766,6 +772,8 @@ licai/
 │   ├── abnormal_move       # abnormal-move deviation
 │   ├── topbottom           # top-bottom line position
 │   ├── etf_burst           # broad ETF intraday volume burst
+│   ├── rule_watch          # rule monitor board (stock lights, market levels, post-close scan)
+│   ├── after_hours         # after-hours fixed-price trading scan
 │   ├── market_ebb          # intraday sentiment frames (ebb and recovery, levels, sector rotation)
 │   ├── watch_outcome       # what happened after watcher findings
 │   ├── limit_pools         # limit-up / failed / limit-down pools (THS first, Eastmoney fallback)

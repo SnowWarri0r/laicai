@@ -492,6 +492,36 @@ CREATE TABLE IF NOT EXISTS watch_health (
     last_ok_at TEXT                            -- 最近一次跑成
 );
 
+-- 盯盘员每天各检测器跑成 / 没跑成的次数(见 services/watch_health.py): 用来指出哪几天没在盯。
+CREATE TABLE IF NOT EXISTS watch_run_day (
+    date TEXT NOT NULL,
+    detector TEXT NOT NULL,
+    ok INTEGER DEFAULT 0,
+    bad INTEGER DEFAULT 0,                     -- 跳过或出错
+    first_at TEXT,
+    last_at TEXT,
+    PRIMARY KEY (date, detector)
+);
+
+-- 盘后固定价格交易(15:05~15:30 按收盘价成交)里金额或占比较大的票, 每日存档(见 services/after_hours.py)。
+CREATE TABLE IF NOT EXISTS after_hours_day (
+    date TEXT NOT NULL,
+    code TEXT NOT NULL,
+    name TEXT,
+    amount REAL,                               -- 盘后成交额(元)
+    ratio REAL,                                -- 占全天成交额
+    pct REAL,                                  -- 当日涨跌幅 %
+    pos60 REAL,                                -- 收盘价在近 60 日高低区间的位置 0~1(只给达到提醒线的票算)
+    PRIMARY KEY (date, code)
+);
+
+-- 规则监控的全市场收盘扫描(见 services/rule_watch.py), 每个交易日一行。
+CREATE TABLE IF NOT EXISTS rule_scan (
+    date TEXT PRIMARY KEY,
+    payload TEXT NOT NULL,                     -- JSON
+    created_at TEXT
+);
+
 -- 场外基金估值存档(盯盘员 fund_est_miss 用): 每个待公布净值日存最后一次估值, 净值公布后填实际涨跌。
 CREATE TABLE IF NOT EXISTS fund_est_log (
     code TEXT NOT NULL,

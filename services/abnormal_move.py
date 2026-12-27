@@ -141,6 +141,13 @@ def _patch_today(closes: list, day: str, q: dict | None) -> list:
     return closes
 
 
+async def _backup_closes(bare: str) -> list:
+    """TDX 的个股前复权日线偶尔取不到(它的上游限流): 改用主行情源的前复权日线。"""
+    from services.market_data import get_historical_data
+    df = await get_historical_data(bare, 60)
+    return [] if df is None or df.empty else [(str(d)[:10], float(c)) for d, c in zip(df["日期"], df["收盘"])]
+
+
 async def get(code: str, live_day: str = "") -> dict | None:
     """取数并测算; TDX 未启用、非沪深北 A 股或数据不足返回 None。
     live_day: 盘中调用时传当天日期, 个股与指数的日 K 缺当天那根时都用实时行情补上。"""
@@ -151,9 +158,11 @@ async def get(code: str, live_day: str = "") -> dict | None:
         return None
     k = await tdx.kline(bare, "day", 60)
     ik = await tdx.kline(BOARDS[board][1], "day", 60)
-    if not k or not ik:
+    if not ik:
         return None
-    closes = [(b["date"][:10], b["close"]) for b in k["bars"]]
+    closes = [(b["date"][:10], b["close"]) for b in k["bars"]] if k else await _backup_closes(bare)
+    if not closes:
+        return None
     icl = sorted((b["date"][:10], b["close"]) for b in ik["bars"])
     if live_day and icl and icl[-1][0] < live_day:
         icl = _patch_today(icl, live_day, await tdx.quote(BOARDS[board][1]))

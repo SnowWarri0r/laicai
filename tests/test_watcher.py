@@ -634,12 +634,24 @@ def test_redline_finding_states():
 
 def test_etf_burst_finding_text_and_key():
     from services import watcher as w
-    ep = {"start": "10:00", "end": "10:10", "time": "10:05", "ratio": 9.26, "amount": 3.2e9, "base": 3.4e8,
-          "by": {"510300": 2e9, "510500": 1e9, "512100": 2e8}, "bars": 3}
+    part = {"time": "10:05", "start": "10:00", "end": "10:10", "bars": 3}
+    ep = {"start": "10:00", "end": "10:10", "parts": [
+        {**part, "index": "沪深300", "ratio": 9.26, "line": 8.0, "amount": 3.2e9, "base": 3.4e8, "chg": 0.004, "by": {"510300": 2e9, "510310": 1.2e9}},
+        {**part, "index": "上证50", "ratio": 16.0, "line": 8.0, "amount": 2e8, "base": 1e7, "chg": -0.003, "by": {"510050": 2e8}}]}
     f = w.etf_burst_finding(ep, "2026-12-15")
     assert f["key"] == "etf_burst::2026-12-15::10:00" and f["code"] == "" and f["level"] == "info"
-    assert "10:00~10:10" in f["title"] and "9.3 倍" in f["summary"] and "32.0 亿" in f["summary"]
-    assert f["body"].index("沪深300ETF华泰柏瑞") < f["body"].index("中证500ETF南方")
+    assert f["title"].startswith("上证50、沪深300") and "10:00~10:10" in f["title"]
+    assert "9.3 倍(32.0 亿, 这段指数 ETF 拉升(+0.40%))" in f["summary"] and "下跌(-0.30%)" in f["summary"]
+
+
+def test_hot_finding_only_when_newly_on():
+    from services import watcher as w
+    L = lambda i, lv: {"id": i, "label": i, "level": lv, "text": "x"}
+    now = [L("heat", "on"), L("bias", "on"), L("vol", "on")]
+    f = w.hot_finding("000001", "虚构", now, [L("heat", "on"), L("bias", "near")], "2026-12-15")
+    assert f["evidence"] == {"on": ["heat", "bias"], "fresh": ["bias"]} and "bias" in f["title"] and "heat" not in f["title"]
+    assert w.hot_finding("000001", "虚构", now, now, "2026-12-15") is None
+    assert w.hot_finding("000001", "虚构", [L("vol", "on")], [], "2026-12-15") is None
 
 
 def test_key_monitor_findings_enter_and_ending():
