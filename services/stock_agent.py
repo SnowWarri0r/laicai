@@ -3566,6 +3566,15 @@ async def _tool_event_calendar() -> dict:
         return {"error": f"事件日历获取失败: {e}"}
 
 
+async def _tool_rule_lights(code: str) -> dict:
+    from services import rule_watch
+    c = _norm_code(code).strip()
+    try:
+        return await rule_watch.lights_of(c)
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"规则灯获取失败: {e}"}
+
+
 async def _tool_discipline(period: str = "all", code: str = "") -> dict:
     from services import discipline
     try:
@@ -3717,6 +3726,7 @@ _TOOLS = [
      "input_schema": {"type": "object", "properties": {"q": {"type": "string", "description": "席位名号或营业部名"}}, "required": ["q"]}},
     {"name": "get_earnings", "description": "业绩预告与业绩日历。code 留空=A 股全市场业绩预告: 预喜榜(预增/扭亏, 按归母净利同比幅度排)+预警榜(预减/首亏)+持仓关联清单(直持或经由在持ETF成分), 回答'哪些股票业绩好/最近业绩雷有哪些/我持仓相关的业绩怎么样'。传 A 股6位代码=查该股最新报告期预告(未披露预告属常态, 预告只对大幅变动强制, 表述时注明)。传港股代码=下次业绩董事会日期(取自公司董事会会议通告正文) + 最近一次业绩公告(日期/标题/链接) + 最新报告期财务摘要。传美股代码=下次业绩日(Nasdaq, 标明是公司已排期还是按历史规律预计, 含盘前/盘后) + 近四季 EPS 与一致预期及超预期% + 最近一季财报摘要。正式财报数字用 get_fundamentals。",
      "input_schema": {"type": "object", "properties": {"code": {"type": "string", "description": "可选; A股6位代码 / HK.00700 / US.AAPL; 留空看A股全市场榜"}}}},
+    {"name": "get_rule_lights", "description": "查一只沪深 A 股当前的规则灯: 近期猛涨、离10日线、20日涨幅、严重异动红线、高开低走、放量破10日线、波动放大、低价、孤立急拉、均价线下, 持有的票另有浮亏走弱; 每条给状态(达到/接近/正常)、数值, 以及本机插件提供的历史统计。插件读数是本机分析插件给这只票的合并结论(label)、大跌比例(risk, base 是平时水平)与依据(detail), 引用时写明出自插件、数据日期与统计口径。问某只票现在热不热、风险大不大、触没触到规则、该怎么看它时用。", "input_schema": {"type": "object", "properties": {"code": {"type": "string", "description": "6 位股票代码"}}, "required": ["code"]}},
     {"name": "get_discipline_report", "description": "纪律账单: 使用者自己定的交易纪律清单逐笔核对成交的结果。每条规则给出适用次数、违反次数、最近几笔违反明细, 以及违反与遵守的买入之后 5 / 20 日平均涨跌(outcome.bad / outcome.ok); manual 是成交里核对不了、需要结合成交记录自己对照的规则。回答'我纪律守得怎么样/最近有没有追高、摊平、连亏后乱买'时用。period: day(最近一个有成交的交易日)/week/month/all, 默认 all。问某一只票的某笔买卖守没守纪律时传 code, 每条规则会多出 stock.applied(这只票被该规则核对到的日期)和 stock.violated(违反的日期)。核对数字原样引用, 只描述已发生的行为。",
      "input_schema": {"type": "object", "properties": {"period": {"type": "string", "enum": ["day", "week", "month", "all"]}, "code": {"type": "string", "description": "可选, 股票代码, 只看这只票"}}}},
     {"name": "get_event_calendar", "description": "持仓事件日历: A 股直持、观察池与场内 ETF 前十大成分股未来 75 天的财报预约披露日、除权除息与限售解禁, 按日期排。回答'我持仓最近有什么事件/哪天出财报/哪只要除权或解禁'时用。预约披露日可能变更, 表述时注明。",
@@ -3818,6 +3828,7 @@ _EXECUTORS = {
     "get_inst_flow": lambda a: _tool_inst_flow(a.get("code", "")),
     "get_earnings": lambda a: _tool_earnings(a.get("code", "")),
     "get_event_calendar": lambda a: _tool_event_calendar(),
+    "get_rule_lights": lambda a: _tool_rule_lights(a.get("code", "")),
     "get_discipline_report": lambda a: _tool_discipline(a.get("period", "all"), a.get("code", "")),
     "get_sector_momentum": lambda a: _tool_sector_momentum(a.get("days", 10)),
     "get_hot_rank": lambda a: _tool_hot_rank(),
@@ -4031,7 +4042,7 @@ _TOOL_CN = {
     "get_news": "查新闻", "get_intraday": "查分时", "get_announcements": "查公告", "get_fund_flow": "查资金流", "get_lhb": "查龙虎榜", "get_abnormal_move": "查异动偏离", "get_topbottom": "查顶底线", "get_seat_history": "查席位历史", "get_deep_lhb": "查深度龙虎榜",
     "get_company_profile": "查公司主营", "get_red_flags": "查红线风险", "screen_quality": "跑去劣筛选", "get_capital_allocation": "查资本配置", "get_stock_concepts": "查所属概念", "get_fundamentals": "查基本面", "get_commodity": "查商品价",
     "get_peers": "同行对比", "get_shareholders": "查股东解禁",
-    "get_holdings": "看持仓", "get_today_pnl": "看今日盈亏", "get_zsxq_digest": "读星球", "search_zsxq": "搜星球", "search_handbook": "查纪律手册", "search_rule_library": "查规则库", "search_rule_notes": "查规则库原文", "read_zsxq_file": "读星球附件", "get_thesis": "看买入逻辑", "get_asset_allocation": "看资产配置", "get_trades": "查成交记录", "get_market_sentiment": "看大盘情绪", "get_market_review": "复盘强势股", "get_inst_flow": "查机构动向", "get_earnings": "查业绩预告", "get_event_calendar": "看持仓事件日历", "get_discipline_report": "看纪律账单",
+    "get_holdings": "看持仓", "get_today_pnl": "看今日盈亏", "get_zsxq_digest": "读星球", "search_zsxq": "搜星球", "search_handbook": "查纪律手册", "search_rule_library": "查规则库", "search_rule_notes": "查规则库原文", "read_zsxq_file": "读星球附件", "get_thesis": "看买入逻辑", "get_asset_allocation": "看资产配置", "get_trades": "查成交记录", "get_market_sentiment": "看大盘情绪", "get_market_review": "复盘强势股", "get_inst_flow": "查机构动向", "get_earnings": "查业绩预告", "get_event_calendar": "看持仓事件日历", "get_discipline_report": "看纪律账单", "get_rule_lights": "看规则灯",
     "get_sector_momentum": "看板块动量", "get_hot_rank": "看人气榜",
     "get_hot_concepts": "看热门概念", "get_board_stocks": "查板块龙头", "get_market_news": "看政策快讯", "web_search": "联网搜索",
     "get_chain_quote": "产业链量价", "read_url": "读网页全文", "get_global_indices": "看全球指数", "get_coiled_stocks": "扫横盘蓄势",

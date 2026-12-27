@@ -710,6 +710,7 @@ A plugin declares `name`, `display_name`, `min_bars` and optionally `context_sym
 
 - `review_points` / `review_catalog`: historical verdicts and comparison statistics for [entry review](#entry-review).
 - `risk_flags`: data for the watcher's red-flag detector.
+- `verdicts`: a combined reading per stock (label, basis, optional risk ratio), shown in the rule monitor, review panorama and trade plans; the Q&A agent can read it with `get_rule_lights` along with the rule lights. The plugin owns the content; the app only displays it.
 - `watch_events`: thresholds and historical statistics for the watcher's close events and VWAP break, and per-rule statistics for the rule monitor.
 - Daily lists: one of the sources of the Scope column in the [review panorama](#review-panorama).
 

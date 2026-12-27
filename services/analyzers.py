@@ -38,6 +38,11 @@
         to_select=True: 这张清单不依赖主线, 复盘全景里非主线的票也直接进「待选」(雷区标记与 ST 除外)。
         前端点一行打开这只票的 K 线。清单由插件自己离线生成, 路由只读。
 
+可选的合并读数接口(规则监控「我的票」、复盘全景、交易计划、问答用; 没实现就不显示):
+    def verdicts(self, codes) -> dict
+        {code(6 位): {label, tone, detail(一两句依据与限制), date, risk?: {label, value(0~1), base(平时水平), text, tone}}}
+        内容由插件自己负责, 主仓只原样展示; 没有结论的票不返回。
+
 没装任何 analyzer = 列表为空, 路由返回空数组, 前端不渲染任何东西。
 设 env LICAI_ANALYZERS=off 可整体关闭(排查问题时用)。单个插件报错只影响它自己。
 """
@@ -176,6 +181,20 @@ def risk_flags_all(codes: list[str]) -> dict:
         except Exception as e:  # noqa: BLE001
             log.warning("analyzer %s risk_flags 出错: %s", name, e)
     return {"stale": True}
+
+
+def verdicts_all(codes: list[str]) -> dict:
+    """{code: 合并读数}, 取第一个实现了 verdicts 的插件; 没有或出错返回 {}。"""
+    for name, a in get_analyzers().items():
+        fn = getattr(a, "verdicts", None)
+        if not fn:
+            continue
+        try:
+            src = getattr(a, "display_name", name)
+            return {c: {**v, "source": src} for c, v in (fn(list(codes)) or {}).items()}
+        except Exception as e:  # noqa: BLE001
+            log.warning("analyzer %s verdicts 出错: %s", name, e)
+    return {}
 
 
 def watch_events_all() -> dict:

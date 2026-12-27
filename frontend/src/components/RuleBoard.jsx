@@ -3,6 +3,7 @@ import { fetchJSON } from '../hooks/useApi'
 import SkeletonCard from './Skeleton'
 import StockKlineModal from './StockKlineModal'
 import { Diverge, Meter, Track } from './Gauges'
+import VerdictChip from './VerdictChip'
 
 // 规则监控(services/rule_watch.py): 只画现在处在什么状态。历史统计与编号来自插件的 notes(没有就不显示)。
 const LV = {
@@ -104,11 +105,12 @@ const G = ({ name, children, text }) => (
 
 function Matrix({ rows, notes, onPick, held }) {
   const cols = held ? [['loss', '浮亏走弱'], ...COLS] : COLS
+  const hasV = rows.some(r => r.verdict)
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-[11px] whitespace-nowrap border-separate" style={{ borderSpacing: '3px 3px' }}>
         <thead><tr className="text-[10px] text-text-muted">
-          <th />{cols.map(([id, label]) => <th key={id} className="font-normal px-1" title={(notes[id]?.lines || []).join('\n')}>{label}
+          <th />{hasV && <th className="font-normal text-left px-1">综合(插件)</th>}{cols.map(([id, label]) => <th key={id} className="font-normal px-1" title={(notes[id]?.lines || []).join('\n')}>{label}
             {notes[id]?.short && <div className="text-[9px] opacity-80">{notes[id].short}</div>}</th>)}
         </tr></thead>
         <tbody>{rows.map(r => {
@@ -119,6 +121,7 @@ function Matrix({ rows, notes, onPick, held }) {
                 <button onClick={() => onPick(r)} className="text-text hover:text-text-bright cursor-pointer">{r.name}</button>
                 {r.scope !== '人气' && <span className="ml-1 text-[9.5px] px-1 rounded border border-border text-text-muted">{r.scope}</span>}
               </td>
+              {hasV && <td className="px-1"><VerdictChip v={r.verdict} /></td>}
               {cols.map(([id]) => {
                 const x = L[id]
                 return <td key={id} className="text-center rounded px-1.5 py-1 text-[10.5px]" style={LV[!x ? 'off' : x.level !== 'off' && notes[id]?.weak ? 'weak' : x.level]} title={x ? `${x.label}: ${x.text}` : '没取到数据'}>

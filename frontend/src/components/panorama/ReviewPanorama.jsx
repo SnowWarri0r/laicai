@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { fetchJSON } from '../../hooks/useApi'
 import PanoramaFunnel from './PanoramaFunnel'
+import VerdictChip from '../VerdictChip'
 import LaneRules from './LaneRules'
 import ProKline from '../ProKline'
 import { MinuteChart } from '../kline/MinuteChart'
@@ -111,6 +112,7 @@ function StockInfo({ stock, lanes, onPick, onStep }) {
       {(stock.jj || stock.theme || stock.industry) && (
         <div className="text-[11px] text-text-dim truncate">{stock.jj} {stock.theme || stock.industry}</div>
       )}
+      {stock.verdict && <div><VerdictChip v={stock.verdict} /><div className="text-[11px] text-text-dim mt-0.5">{stock.verdict.detail}</div></div>}
       <div className="text-[11.5px] text-text-dim">流转：{stock.path.join(' → ')}</div>
       <div className="text-[11.5px] text-text-dim">来源：{stock.sources.join('、')}</div>
       <ul className="text-[11.5px] text-text-dim list-disc pl-4">
@@ -270,6 +272,7 @@ export default function ReviewPanorama() {
                         className={`w-full text-left px-3 py-1 flex items-center gap-2 text-[12px] ${code === s.code ? 'bg-accent/10' : 'hover:bg-surface-2'}`}>
                         <span className="text-text w-[4.5rem] truncate">{s.name}</span>
                         <span className="text-text-dim truncate flex-1 min-w-0">{s.jj || (s.lb ? `${s.lb}板` : '')} {s.theme || s.industry}</span>
+                        <VerdictChip v={s.verdict} risk={false} />
                         {s.lane && <span className={`text-[10px] px-1 rounded border shrink-0 ${LANE_TONE[s.lane]}`}>{d.lanes.find(l => l.key === s.lane)?.title}</span>}
                       </button>
                     ))}

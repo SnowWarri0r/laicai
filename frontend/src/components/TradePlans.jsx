@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchJSON } from '../hooks/useApi'
 import { openStock } from './ask/stockOpener'
+import VerdictChip from './VerdictChip'
 
 // 交易计划: 收盘后定次日计划 → 盘中触发推飞书+页面 → 收盘后对照实际成交。
 // 计划由用户写, 这里只负责记录、展示状态、对账。也可以在问答里口述, agent 会调 save_trade_plan 记下。
@@ -31,6 +32,7 @@ function PlanRow({ p, onCancel }) {
       <td className="px-2 py-1.5 whitespace-nowrap">
         <button onClick={() => openStock(p.code, p.name)} className="text-text-bright hover:text-accent hover:underline cursor-pointer">
           {p.name}({p.code})</button>
+        {p.verdict && <span className="ml-2"><VerdictChip v={p.verdict} /></span>}
       </td>
       <td className={`px-2 py-1.5 whitespace-nowrap ${p.side === 'BUY' ? 'text-bear' : 'text-bull'}`}>{SIDE[p.side]}</td>
       <td className="px-2 py-1.5 whitespace-nowrap text-text">{cond(p)}{p.qty ? ` · ${p.qty}股` : ''}</td>

@@ -113,3 +113,41 @@ def test_loss_light_needs_both_loss_and_weakness():
     assert x["level"] == "on" and "在 10 日线下" in x["why"] and x["text"] == "-6.0%"
     up = _bars([9.0] * 30 + [9.0 + 0.02 * i for i in range(10)])
     assert rw.loss_light(up, 10.0)["level"] == "near"             # 浮亏但没走弱
+
+
+class _Plugin:
+    display_name = "示例插件"
+
+    def verdicts(self, codes):
+        return {c: {"label": "甲", "tone": "muted", "detail": "依据"} for c in codes if c == "600000"}
+
+
+def test_verdicts_pass_through_and_survive_errors(monkeypatch):
+    from services import analyzers as az
+    monkeypatch.setattr(az, "get_analyzers", lambda: {"p": _Plugin()})
+    assert az.verdicts_all(["600000", "600001"]) == {"600000": {"label": "甲", "tone": "muted", "detail": "依据", "source": "示例插件"}}
+
+    class Bad:
+        def verdicts(self, codes):
+            raise RuntimeError("x")
+    monkeypatch.setattr(az, "get_analyzers", lambda: {"p": Bad(), "q": object()})
+    assert az.verdicts_all(["600000"]) == {}
+
+
+def test_lights_of_carries_notes_only_for_lit_rules(monkeypatch):
+    import asyncio
+    from services import analyzers as az
+
+    async def costs():
+        return {}
+
+    async def row(code, name, scope, day, cost=None):
+        return {"code": code, "price": 10, "as_of": "2030-01-02", "lights": [
+            rw._light("heat", "近期猛涨", "on", "9%"), rw._light("bias", "离10日线", "off", "1%")]}
+    monkeypatch.setattr(rw, "held_costs", costs)
+    monkeypatch.setattr(rw, "stock_row", row)
+    monkeypatch.setattr(az, "watch_events_all", lambda: {"rule_watch": {"heat": {"short": "统计甲"}, "bias": {"short": "统计乙"}}})
+    monkeypatch.setattr(az, "verdicts_all", lambda codes: {})
+    r = asyncio.run(rw.lights_of("600000"))
+    assert [x.get("历史统计") for x in r["规则灯"]] == ["统计甲", None]
+    assert isinstance(r["插件读数"], str)

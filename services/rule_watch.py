@@ -539,9 +539,28 @@ async def _build() -> dict:
         async with sem:
             return await _safe(stock_row(c, n, s, day, costs.get(c)), n, errs)
     stocks = [r for r in await asyncio.gather(*(row(*p) for p in await _safe(pool(), "股票范围", errs) or [])) if r]
+    verdicts = await asyncio.to_thread(analyzers.verdicts_all, [r["code"] for r in stocks])
+    for r in stocks:
+        r["verdict"] = verdicts.get(r["code"])
     return {"date": day, "etf": etf, "styles": sty or [], "basis": bas or [], "crowd": crowd, "limits": lim, "year_end": year_end(day),
             "gaps": gaps or [], "scan": scan, "after_hours": ah, "tail": tl, "stocks": stocks, "errors": errs,
             "notes": (analyzers.watch_events_all() or {}).get("rule_watch") or {}}
+
+
+async def lights_of(code: str, name: str = "") -> dict:
+    """单只票: 逐条规则灯(附插件的历史统计)与插件的合并读数。问答工具用。"""
+    from services import analyzers
+    from services.watcher import today
+    errs: list = []
+    costs = await _safe(held_costs(), "持仓成本", errs) or {}
+    row = await stock_row(code, name or code, "", today(), costs.get(code))
+    if not row["as_of"]:
+        return {"error": f"{code} 没取到日线, 只支持沪深 A 股"}
+    notes = (analyzers.watch_events_all() or {}).get("rule_watch") or {}
+    lights = [{"规则": x["label"], "状态": {"on": "达到", "near": "接近", "off": "正常"}[x["level"]], "说明": x["text"],
+               **({"历史统计": notes[x["id"]]["short"]} if x["level"] != "off" and (notes.get(x["id"]) or {}).get("short") else {})} for x in row["lights"]]
+    v = (await asyncio.to_thread(analyzers.verdicts_all, [code])).get(code)
+    return {"code": code, "price": row["price"], "日线截至": row["as_of"], "规则灯": lights, "插件读数": v or "没有(没装插件, 或这只票不在插件的范围里)"}
 
 
 async def board(force: bool = False) -> dict:

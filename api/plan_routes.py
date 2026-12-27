@@ -1,5 +1,7 @@
 """交易计划: 列表 / 手动新增 / 取消 / 计划对照复盘。盯价循环在 run.py 的 plan_monitor_loop。"""
 from __future__ import annotations
+
+import asyncio
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
@@ -28,7 +30,10 @@ async def list_plans(date: str = ""):
     if date:
         return {"plans": await tp.list_plans(date)}
     t, n = tp.today(), tp.next_trading_day()
-    return {"today": t, "next": n, "plans": await tp.list_plans(t) + await tp.list_plans(n)}
+    plans = await tp.list_plans(t) + await tp.list_plans(n)
+    from services import analyzers
+    verdicts = await asyncio.to_thread(analyzers.verdicts_all, sorted({p["code"] for p in plans})) if plans else {}
+    return {"today": t, "next": n, "plans": [{**p, "verdict": verdicts.get(p["code"])} for p in plans]}
 
 
 @router.post("")

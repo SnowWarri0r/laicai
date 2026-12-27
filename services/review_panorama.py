@@ -394,7 +394,12 @@ async def build(day: str | None = None, refresh: bool = False) -> dict:
         news = await _news()
         saved["news"] = news
         await _save(day, saved)
-    return assemble(day, auto, saved, await get_rules(), plans, news or [])
+    out = assemble(day, auto, saved, await get_rules(), plans, news or [])
+    if day == await latest_day():                   # 插件的合并读数只有最新一份, 回看旧日子不配
+        from services import analyzers
+        for code, v in (await asyncio.to_thread(analyzers.verdicts_all, list(out["stocks"]))).items():
+            out["stocks"][code]["verdict"] = v
+    return out
 
 
 async def set_step(day: str, key: str, label, note: str = "") -> dict:
