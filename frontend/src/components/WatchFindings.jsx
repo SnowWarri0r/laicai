@@ -8,7 +8,7 @@ import { priceColor } from '../helpers'
 // 每条发现只显示标题和一句结论(summary), 明细(body)与查到的原因(services/watch_dig.py)点开才展开。
 const TAG = {
   fresh_buy: '新买入', risk_hits: '排雷', tail_pull: '尾盘', sealed_close: '封板', unlock_soon: '解禁',
-  fund_est_miss: '基金估值', fund_drop: '基金跌幅', books_drift: '对账', jgd_review: '交割单', redline: '异动红线', etf_burst: 'ETF爆量', market_ebb: '盘面情绪', note_check: '结论核对', key_monitor: '重点监控', scheduled: '预约', notice: '公告', vwap_break: '均价线', spike: '孤立急拉', rule_hot: '涨幅过大', style: '风格', after_hours: '盘后大单',
+  fund_est_miss: '基金估值', fund_drop: '基金跌幅', books_drift: '对账', jgd_review: '交割单', redline: '异动红线', etf_burst: 'ETF爆量', market_ebb: '盘面情绪', note_check: '结论核对', key_monitor: '重点监控', scheduled: '预约', notice: '公告', vwap_break: '均价线', spike: '孤立急拉', rule_hot: '涨幅过大', loss_weak: '浮亏走弱', style: '风格', after_hours: '盘后大单',
 }
 const HZ = [['30', '30 分钟'], ['close', '当天收盘'], ['d1', '次日'], ['d5', '5 日']]
 const STAT_HZ = HZ.slice(1)        // 统计表不列 30 分钟: 只有盘中几类提醒有, 样本太少

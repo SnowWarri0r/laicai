@@ -491,6 +491,7 @@ Background detectors watch your holdings, your watchlist and the whole market. F
 | | **Exchange key monitoring**: on the exchange's key-monitoring list, with another note near expiry (needs an [extension data source](#extension-data-sources-provider)) | Trading days |
 | | **Isolated spike**: up ≥ 4.5% in 5 minutes without sealing the limit while same-industry stocks average under 0.5% | Every minute 9:45–15:00 |
 | | **Overextended**: newly reaches one of four lines (recent surges, distance from MA10, 20-day gain, distance to the severe-move line) | After close |
+| | **Losing and weakening**: price ≥ 5% below cost while under MA10 or with 5-day volatility clearly expanding (holdings only) | 14:30–16:00 |
 | | **After-hours block**: fixed-price trading at 15:05–15:30 is ≥ 3% of the day's turnover | After 15:31 |
 | | **Lock-up expiry**: expiry within 5 trading days covering ≥ 5% of free float | Trading days |
 | | **Announcements**: pre-filtered by keyword, judged by a model, then read in full by a sub-agent; shown only when substantive | Every 30 minutes |

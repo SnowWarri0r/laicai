@@ -102,12 +102,13 @@ const G = ({ name, children, text }) => (
   </div>
 )
 
-function Matrix({ rows, notes, onPick }) {
+function Matrix({ rows, notes, onPick, held }) {
+  const cols = held ? [['loss', '浮亏走弱'], ...COLS] : COLS
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-[11px] whitespace-nowrap border-separate" style={{ borderSpacing: '3px 3px' }}>
         <thead><tr className="text-[10px] text-text-muted">
-          <th />{COLS.map(([id, label]) => <th key={id} className="font-normal px-1" title={(notes[id]?.lines || []).join('\n')}>{label}
+          <th />{cols.map(([id, label]) => <th key={id} className="font-normal px-1" title={(notes[id]?.lines || []).join('\n')}>{label}
             {notes[id]?.short && <div className="text-[9px] opacity-80">{notes[id].short}</div>}</th>)}
         </tr></thead>
         <tbody>{rows.map(r => {
@@ -118,7 +119,7 @@ function Matrix({ rows, notes, onPick }) {
                 <button onClick={() => onPick(r)} className="text-text hover:text-text-bright cursor-pointer">{r.name}</button>
                 {r.scope !== '人气' && <span className="ml-1 text-[9.5px] px-1 rounded border border-border text-text-muted">{r.scope}</span>}
               </td>
-              {COLS.map(([id]) => {
+              {cols.map(([id]) => {
                 const x = L[id]
                 return <td key={id} className="text-center rounded px-1.5 py-1 text-[10.5px]" style={LV[!x ? 'off' : x.level !== 'off' && notes[id]?.weak ? 'weak' : x.level]} title={x ? `${x.label}: ${x.text}` : '没取到数据'}>
                   {!x ? '—' : x.level === 'off' ? '·' : x.text.replace(/^最猛 5 天日均 |^今天跌破, 量是前 5 日 |^5 天 /, '').replace(/ 起 .*/, '')}
@@ -180,7 +181,7 @@ export default function RuleBoard() {
             {d.crowd.top.map(c => <G key={c.board} name={c.board} text={`占 ${c.share.toFixed(1)}%`}><Meter value={c.pct - 0.8} max={0.2} mark={0.15} tone={c.pct >= 0.95 ? 'warn' : 'muted'} w={150} /></G>)}
           </div>}
         </Card>
-        <Card wide title="我的票" sub="持仓、观察池、交易计划">{mine.length ? <Matrix rows={mine} notes={N} onPick={open} /> : <div className="text-[11px] text-text-muted">还没有</div>}</Card>
+        <Card wide title="我的票" sub="持仓、观察池、交易计划">{mine.length ? <Matrix held rows={mine} notes={N} onPick={open} /> : <div className="text-[11px] text-text-muted">还没有</div>}</Card>
         {hot.length > 0 && <Card wide title="人气榜前 20" sub="同样的灯, 亮得越多说明越热" note={N.hot}><Matrix rows={hot} notes={N} onPick={open} /></Card>}
         {sc && <Card title="离严重异动线不到 15%" sub={`${md(sc.date)} 收盘, 扫 ${sc.got} 只`} note={N.redline}>
           <Names rows={sc.redline} onPick={open} right={r => <><Meter value={0.15 - Math.max(0, r.room)} max={0.15} tone="warn" w={80} />

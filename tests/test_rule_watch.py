@@ -101,3 +101,15 @@ def test_after_hours_parse_units():
     f[1], f[2], f[3], f[30], f[32], f[37], f[58], f[59] = "虚构", "300001", "20.0", "20260105153000", "1.5", "10000", "500", "2500"
     r = ah.parse('v_sz300001="' + "~".join(f) + '";v_x="1~2";')
     assert len(r) == 1 and r[0]["amount"] == 5e6 and r[0]["ratio"] == 0.05
+
+
+def test_loss_light_needs_both_loss_and_weakness():
+    flat = _bars([10.0 + (i % 2) * 0.01 for i in range(40)])
+    drop = _bars([10.0 + (i % 2) * 0.01 for i in range(39)] + [9.4])
+    assert rw.loss_light(flat, None) is None
+    assert rw.loss_light(flat, 9.0)["level"] == "off"
+    assert rw.loss_light(drop, 9.0)["level"] == "off"             # 走弱但还在赚
+    x = rw.loss_light(drop, 10.0)
+    assert x["level"] == "on" and "在 10 日线下" in x["why"] and x["text"] == "-6.0%"
+    up = _bars([9.0] * 30 + [9.0 + 0.02 * i for i in range(10)])
+    assert rw.loss_light(up, 10.0)["level"] == "near"             # 浮亏但没走弱

@@ -8,6 +8,7 @@
   fade    最近 5 天里高开 ≥2% 又收在开盘价下方的天数
   breakma 放量跌破 10 日线(量 ≥ 前 5 日均量 1.5 倍)
   vol     最近 5 日波动 ÷ 20 日波动, 且收在 10 日线下
+  loss    持有的票: 现价低于持仓成本 ≥5%, 且走弱(收在 10 日线下, 或 5 日波动 > 20 日波动 1.5 倍)
   price   低价(接近 1 元面值退市线)
   spike   盘中孤立急拉: 一根 5 分钟线涨 ≥4.5% 没封板, 同行业其他票同期平均 <0.5%
   press   一直压在分时均价线下方、还在创当天新低(分钟)
@@ -33,6 +34,7 @@ FADE_DAYS, FADE_OPEN, FADE = 5, 0.02, (2, 3)
 BREAK_VOL = 1.5
 VOL_RATIO = (1.25, 1.5)
 PRICE = (3.0, 2.0)
+LOSS = 0.05
 SPIKE_UP, SPIKE_PEER = 0.045, 0.005
 PRESS_MIN = (30, 120)
 STUCK_RUN, STUCK_TOUCH, STUCK_TOUCHES, STUCK_STREAK = 0.60, 0.085, 2, 2
@@ -90,6 +92,19 @@ def daily_lights(bars: list[dict]) -> list[dict]:
     ratio = s5 / s20 if s20 else 0
     out.append(_light("vol", "波动放大", _lv(ratio, *VOL_RATIO) if c[-1] < ma10 else "off", f"{ratio:.1f} 倍", ratio, VOL_RATIO[1], 2.5))
     return out
+
+
+def loss_light(bars: list[dict], cost: float | None) -> dict | None:
+    """浮亏且走弱。浮亏不到 LOSS 或没走弱 = 正常 / 接近(只占一样且在浮亏)。没有成本(不是持仓)返回 None。"""
+    if not cost or cost <= 0 or len(bars) < 21:
+        return None
+    c = [b["close"] for b in bars]
+    r = [c[i] / c[i - 1] - 1 for i in range(1, len(c))]
+    s20 = st.stdev(r[-20:])
+    why = [t for t, ok in (("在 10 日线下", c[-1] < sum(c[-10:]) / 10), ("波动放大", s20 > 0 and st.stdev(r[-5:]) > VOL_RATIO[1] * s20)) if ok]
+    pl = c[-1] / cost - 1
+    lv = "off" if pl >= 0 else "on" if pl <= -LOSS and why else "near" if pl <= -LOSS or why else "off"
+    return {**_light("loss", "浮亏走弱", lv, f"{pl * 100:+.1f}%", max(-pl, 0), LOSS, 0.3), "why": why}
 
 
 def redline_light(ab: dict | None) -> dict | None:
@@ -220,18 +235,24 @@ async def daily_bars(code: str, n: int = 60) -> list[dict]:
             for d, o, h, lo, c, v in zip(df["日期"], df["开盘"], df["最高"], df["最低"], df["收盘"], df["成交量"]) if o and c]
 
 
-async def stock_row(code: str, name: str, scope: str, day: str) -> dict:
+async def stock_row(code: str, name: str, scope: str, day: str, cost: float | None = None) -> dict:
     import services.tdx_client as tdx
     from services import abnormal_move
     bars = await daily_bars(code)                    # 先拿日线: 红线的备用来源用的是同一份缓存
     ab, m, q = await asyncio.gather(abnormal_move.get(code, day), tdx.minute(code), tdx.quote(code))
     lights = daily_lights(bars)
     price = (q or {}).get("price") or (bars[-1]["close"] if bars else None)
-    lights += [x for x in (redline_light(ab), price_light(name, price)) if x]
+    lights += [x for x in (loss_light(bars, cost), redline_light(ab), price_light(name, price)) if x]
     if m and str(m.get("date") or "").replace("-", "") == day.replace("-", ""):
         lights += tape_lights(m["points"], await isolated_spikes(code, name, m, (q or {}).get("prev_close")))
     pc = (q or {}).get("prev_close")
     return {"code": code, "name": name, "scope": scope, "price": price, "pct": round((price / pc - 1) * 100, 2) if price and pc else None, "lights": lights, "as_of": bars[-1]["date"] if bars else None}
+
+
+async def held_costs() -> dict[str, float]:
+    """{代码: 持仓成本}, 只有 A 股持仓。"""
+    from api.portfolio_routes import list_holdings
+    return {h.stock_code: h.cost_price for h in await list_holdings() if h.shares and h.cost_price}
 
 
 async def pool() -> list[tuple[str, str, str]]:
@@ -512,11 +533,11 @@ async def _build() -> dict:
         _safe(etf_view(day), "宽基 ETF", errs), _safe(styles(), "风格", errs), _safe(basis(), "期货升贴水", errs),
         _safe(crowding(), "行业拥挤", errs), _safe(limits(day), "涨跌停", errs), _safe(watch_gaps(day), "盯盘记录", errs),
         _safe(last_scan(), "全市场扫描", errs), _safe(after_hours.latest(), "盘后成交", errs), _safe(tail(), "ETF 尾盘", errs))
-    sem = asyncio.Semaphore(4)
+    sem, costs = asyncio.Semaphore(4), await _safe(held_costs(), "持仓成本", errs) or {}
 
     async def row(c, n, s):
         async with sem:
-            return await _safe(stock_row(c, n, s, day), n, errs)
+            return await _safe(stock_row(c, n, s, day, costs.get(c)), n, errs)
     stocks = [r for r in await asyncio.gather(*(row(*p) for p in await _safe(pool(), "股票范围", errs) or [])) if r]
     return {"date": day, "etf": etf, "styles": sty or [], "basis": bas or [], "crowd": crowd, "limits": lim, "year_end": year_end(day),
             "gaps": gaps or [], "scan": scan, "after_hours": ah, "tail": tl, "stocks": stocks, "errors": errs,

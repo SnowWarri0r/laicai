@@ -1263,6 +1263,34 @@ async def check_rule_hot() -> list[dict]:
     return await record(out, date) if out else []
 
 
+def loss_finding(code: str, name: str, x: dict, cost: float, date: str) -> dict:
+    return {"key": f"loss_weak::{code}::{date}", "detector": "loss_weak", "code": code, "name": name, "level": "warn",
+            "title": f"{name} 浮亏且走弱",
+            "summary": f"比持仓成本 {cost:.2f} {x['text']}, {'、'.join(x['why'])}",
+            "body": "\n".join(["现价比持仓成本低 5% 以上, 同时收在 10 日线下或近 5 日波动明显放大。从正常转成这个状态的当天记一次。"] + _rule_lines("loss")),
+            "evidence": {"cost": cost, "pl": x["text"], "why": x["why"]}}
+
+
+async def check_loss_weak() -> list[dict]:
+    from services import rule_watch as rw
+    held, costs = await _held_a_shares(), await rw.held_costs()
+    if not held:
+        raise Skip("没有 A 股持仓", expected=True)
+    date, out, got = today(), [], 0
+    for code, name in held.items():
+        bars = await rw.daily_bars(code)
+        if not bars or bars[-1]["date"] != date:
+            continue
+        got += 1
+        now, before = rw.loss_light(bars, costs.get(code)), rw.loss_light(bars[:-1], costs.get(code))
+        if now and now["level"] == "on" and (before or {}).get("level") != "on":
+            out.append(loss_finding(code, name, now, costs[code], date))
+    if not got:
+        raise Skip("今天的日线还没出来")
+    note(f"看了 {got}/{len(held)} 只持仓")
+    return await record(out, date) if out else []
+
+
 def style_finding(s: dict, date: str) -> dict:
     other = s["b"] if s["lead"] == s["a"] else s["a"]
     return {"key": f"style::{s['id']}::{date}", "detector": "style", "code": "", "name": s["label"], "level": "info",
@@ -1496,6 +1524,7 @@ SCHEDULE = (
     ("etf_burst", "宽基 ETF 盘中爆量", 580, 897, False, check_etf_burst),
     ("market_ebb", "盘面情绪帧差", 575, 895, False, check_market_ebb),
     ("spike", "孤立急拉", 585, 900, False, check_spikes),
+    ("loss_weak", "浮亏且走弱", 870, 960, False, check_loss_weak),
     ("rule_hot", "短期涨幅过大", 910, 1200, False, check_rule_hot),
     ("style", "大小盘 / 红利成长换边", 910, 1200, False, check_style),
     ("after_hours", "盘后固定价格大单", 931, 1200, False, check_after_hours),
