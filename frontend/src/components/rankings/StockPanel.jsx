@@ -4,6 +4,7 @@ import ProKline from '../ProKline'
 import StockAskModal from '../StockAskModal'
 import GroupPicker from './GroupPicker'
 import { pctColor, boardOf, WL_DEFAULT } from './shared'
+import { useAbnormalMove } from '../kline/abnormalMove'
 import PriceVolumeTable from '../kline/PriceVolumeTable'
 import { OrderBook, Ticks, LhbPanel, AbnormalMovePanel, TopBottomPanel } from '../kline/panels'
 import { useCompany, CompanyDetail } from '../kline/CompanyProfile'
@@ -24,6 +25,7 @@ export default function StockPanel({ stock, watched, onToggleWatch, groups, myGr
 
   const code = stock?.code
   const isA = code && /^\d{6}$/.test(String(code))
+  const abn = useAbnormalMove(code, isA && tdxOn)
   const decimals = /^[15]\d{5}$/.test(String(code)) ? 3 : 2
 
   // 切换股票: 关弹窗、清空草稿
@@ -192,10 +194,10 @@ export default function StockPanel({ stock, watched, onToggleWatch, groups, myGr
                   <div className="flex-1 min-w-0"><Ticks ticks={ticks} decimals={decimals} /></div>
                 </div>
               )
-              : <ProKline code={code} fill lhbDate={stock._lhbDate || ''} cost={heldCost} actions={acts} />}
+              : <ProKline code={code} fill lhbDate={stock._lhbDate || ''} cost={heldCost} actions={acts} guides={abn.guides} />}
         </div>
         {/* 深度龙虎榜(自带折叠, 点开才拉数据) */}
-        {isA && tdxOn && <div className="shrink-0"><AbnormalMovePanel code={code} /></div>}
+        {isA && tdxOn && <div className="shrink-0"><AbnormalMovePanel key={code} data={abn.data} /></div>}
         {isA && tdxOn && <div className="shrink-0"><TopBottomPanel code={code} /></div>}
         {isA && <div className="shrink-0 mt-1.5"><LhbPanel code={code} /></div>}
       </div>

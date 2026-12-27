@@ -272,7 +272,7 @@ class KCandleSeries {
 // cost / actions: 持有该票时画成本线与买卖点(榜单里的票没持仓就都为空, 什么也不画)。
 // ⚠️ 两者走 ref + 独立 effect 重画, **不进主 effect 依赖** —— 否则改一下成本/流水
 // 就把整张 K 线重新拉一次网络(与下面 volMode 同一个坑)。
-export default function ProKline({ code, days = 250, height = 460, fill = false, lhbDate = '', cost = null, actions = null, period = 'day', marks = null, dayMarks = null }) {
+export default function ProKline({ code, days = 250, height = 460, fill = false, lhbDate = '', cost = null, actions = null, period = 'day', marks = null, dayMarks = null, guides = null }) {
   const isDay = period === 'day'   // 周/月: 走 TDX kline, 关掉"点蜡烛看分时"和续史加载(那是日K概念)
   const mkt = /^HK\./i.test(String(code || '')) ? 'HK' : /^US\./i.test(String(code || '')) ? 'US' : 'A'
   const volUnit = mkt === 'A' ? '手' : '股'
@@ -295,6 +295,7 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
   const costRef = useRef(cost)
   const actionsRef = useRef(actions)
   const costLineRef = useRef(null)
+  const guidesRef = useRef(guides)         // 参考价位线 [{price, label, hot, far, text, title}]: far 的不画线, 在图顶写一行
   const marksRef = useRef(marks)           // 问答标注: 参照/买点/卖点/止损线、价格带、标注点
   const markLinesRef = useRef([])
   const markersRef = useRef(null)          // { candle, api } —— 换图后要重建
@@ -358,6 +359,12 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
         axisLabelVisible: true, title: k.tag || MARK_NAMES[k.role] || '',
       }))
     }
+    for (const g of guidesRef.current || []) {
+      if (g.far) continue
+      markLinesRef.current.push(candle.createPriceLine({
+        price: g.price, color: MARK_COLORS.stop, lineWidth: g.hot ? 2 : 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: g.label,
+      }))
+    }
     seriesRef.current?.gapPrim?.setZones(mk.filter(k => k.type === 'zone'), mk.filter(k => k.type === 'point'), bars.map(b => b.time))
     const c = costRef.current
     if (c != null && c > 0) {
@@ -404,8 +411,9 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
     costRef.current = cost
     actionsRef.current = actions
     marksRef.current = marks
+    guidesRef.current = guides
     drawOverlay()
-  }, [cost, actions, marks, drawOverlay])
+  }, [cost, actions, marks, guides, drawOverlay])
   const xhairRef = useRef(false)                   // 两图光标互相同步时防回环
   const depthRef = useRef(days)                    // 当前已加载的K线深度(根数), 往左拖到头自动升档
   const moreBusyRef = useRef(false)
@@ -487,6 +495,8 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
         const r = orig()
         const ps = (marksRef.current || []).flatMap(k => k.type === 'line' ? [k.price] : k.type === 'zone' ? [k.lo, k.hi] : [])
           .filter(x => x > 0)
+        const gs = (guidesRef.current || []).filter(g => !g.far).map(g => g.price)
+        if (r && gs.length) r.priceRange = { minValue: r.priceRange.minValue, maxValue: Math.max(r.priceRange.maxValue, ...gs) }
         if (!r || !ps.length) return r
         // 离可见区太远的价位(如 40% 外的远端支撑)不纳入, 否则K线被压扁; 它们仍画线, 缩放过去能看到
         const { minValue: lo, maxValue: hi } = r.priceRange
@@ -850,6 +860,9 @@ export default function ProKline({ code, days = 250, height = 460, fill = false,
       <div className={`flex-1 min-w-0 ${fill ? 'flex flex-col min-h-0' : ''}`}>
       <div className={`relative ${fill ? 'flex-1 min-h-0' : ''}`} style={fill ? { width: '100%' } : { width: '100%', height: Math.max(120, height - 156) /* 156 = 副图132 + 切换条与间距 */ }}>
         <div ref={wrapRef} className="absolute inset-0" />
+        {isDay && (guides || []).filter(g => g.far).map(g => (
+          <div key={g.label} title={g.title} className="absolute top-1 right-[68px] z-10 text-[10.5px] px-1.5 rounded bg-surface-2/80 text-text-dim">↑ {g.text}</div>
+        ))}
 
         {/* 点蜡烛 → 「分时›」tooltip(跟随点击位置) */}
         {hint && !intraday && (

@@ -225,18 +225,8 @@ const Bar = ({ label, v, max, hot }) => (
 )
 const pct1 = v => v == null ? '--' : `${(v * 100).toFixed(1)}%`
 
-export function AbnormalMovePanel({ code }) {
-  const [d, setD] = useState(null)
+export function AbnormalMovePanel({ data: d }) {
   const [open, setOpen] = useState(false)
-  useEffect(() => {
-    if (!code) return
-    let alive = true
-    setD(null)
-    fetchJSON(`/api/market/tdx/abnormal-move/${encodeURIComponent(code)}`)
-      .then(r => { if (alive) setD(r?.data || null) })
-      .catch(() => { if (alive) setD(null) })
-    return () => { alive = false }
-  }, [code])
   if (!d) return null
   const o = d.ordinary, s = d.severe, n = d.next_day, km = d.key_monitor
   const near = space => space != null && space < 0.1
@@ -257,13 +247,14 @@ export function AbnormalMovePanel({ code }) {
         <span className="text-text-muted text-[9px] shrink-0">{open ? '▾' : '▸'}</span>
         <span className="text-text-muted shrink-0">异动监管线</span>
         <span className={`shrink-0 ${verdict.warn ? 'text-warn' : 'text-text'}`}>{verdict.word}</span>
-        <span className="inline-flex gap-x-4 gap-y-1 flex-wrap items-center">
+        {!verdict.warn && <span className="text-text-dim">明天要涨到 <span className="font-mono text-text">{n.cap}</span> 才触发, 涨停也只到 <span className="font-mono">{n.limit_up}</span></span>}
+        {verdict.warn && <span className="inline-flex gap-x-4 gap-y-1 flex-wrap items-center">
           <Bar label="10 天" v={s.d10} max={1} hot={near(s.space10)} />
           <Bar label="30 天" v={s.d30} max={2} hot={near(s.space30)} />
           <span className="inline-flex items-center gap-1.5" title={`亮的一段 = 明天涨停价 ${n.limit_up}, 整条 = 触发价 ${n.cap}`}>明天触发价
             <Meter value={n.limit_up} max={Math.max(n.cap, n.limit_up)} tone={verdict.warn ? 'warn' : 'muted'} />
             <span className="font-mono text-text">{n.cap}</span></span>
-        </span>
+        </span>}
       </button>
       {open && (
         <div className="pl-4 space-y-1">

@@ -20,6 +20,8 @@
     items[].viz / state_viz: [{type, name?, text?, ...参数}]   可选, 用图代替文字(收起时有 viz 就不显示 summary, 悬停可看):
         scale {n, at, left, right, tone} | range {label, lo, hi, lo2, hi2, span} | diverge {value, span, left, right}
         track {pos(0~1), left, right, tone, zones} | meter {value, max, mark, tone}
+    lead: {label, tone, text(一句结论), why?, facts_title?, facts: [{name, text, sub?, value?, base?, max?, tone?}]}
+        可选, 面板顶部的结论; value/base 画成条, 标线处写「平时」。有 lead 时 items / state_viz / timeline 收进「更多依据」, 点开才显示。
     timeline:  [{date, labels: [str], tones: [str]}]                                近期出现过的日子
     state_text / pending_note / footnote: str                                       状态行 / 盘中提示 / 脚注
 

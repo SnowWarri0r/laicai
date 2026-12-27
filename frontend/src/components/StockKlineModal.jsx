@@ -5,6 +5,7 @@ import { AnalyzerChips, AnalyzerPanel } from './AnalyzerPanel'
 import EntryMirror from './EntryMirror'
 import { MinuteChart } from './kline/MinuteChart'
 import { AbnormalMovePanel, TopBottomPanel, LhbPanel, OrderBook, Ticks } from './kline/panels'
+import { useAbnormalMove } from './kline/abnormalMove'
 import PriceVolumeTable from './kline/PriceVolumeTable'
 import { CompanyStrip } from './kline/CompanyProfile'
 import { BUY_COLOR, SELL_COLOR, colorPct, fmtPct, fmtVal } from './kline/shared'
@@ -29,6 +30,8 @@ export default function StockKlineModal({ holding, onClose }) {
   const assetId = holding?.asset_id               // 场外 ETF: 据此走 assets 流水端点
   const isA = code && /^\d{6}$/.test(String(code).replace(/^(sh|sz|SH|SZ)/, ''))
   const foreign = code && /^(HK|US)\./i.test(String(code))   // 港美股: 分时走腾讯(最近一个交易日), 周/月K、盘口不支持
+
+  const abn = useAbnormalMove(code, isA && tdxOn)
 
   // TDX 是否启用(决定显示哪些 tab)
   useEffect(() => {
@@ -170,7 +173,7 @@ export default function StockKlineModal({ holding, onClose }) {
                     : <MinuteChart points={minute?.points || []} prevClose={prevClose} actions={actions} day={minute?.date} tickMode={tickMode && !foreign} volUnit={foreign ? '股' : '手'}
                         tz={/^US\./i.test(String(code)) ? 'America/New_York' : null} />)
                 : <ProKline code={code} period={tab === '周' ? 'week' : tab === '月' ? 'month' : 'day'}
-                    days={250} cost={cost} actions={actions} height={460} />}
+                    days={250} cost={cost} actions={actions} height={460} guides={tab === '日' ? abn.guides : null} />}
             </div>
             <AnalyzerPanel results={analyzers} />
           </div>
@@ -186,7 +189,7 @@ export default function StockKlineModal({ holding, onClose }) {
           )}
         </div>
 
-        {isA && tdxOn && <AbnormalMovePanel code={code} />}
+        {isA && tdxOn && <AbnormalMovePanel key={code} data={abn.data} />}
         {isA && tdxOn && <TopBottomPanel code={code} />}
         {isA && <LhbPanel code={code} />}
 
